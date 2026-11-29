@@ -75,9 +75,16 @@ final class DemoBackend: SyphBackend, @unchecked Sendable {
 
         **2. RLHF survey.** Preference data quality matters more than quantity — *2k clean pairs beat 20k noisy ones.*
 
-        **3. Next steps**
-        - Re-run the eval set on the 8B local model
-        - Draft the reading list for Friday
+        | Note | Takeaway | Read |
+        |---|---|---|
+        | attention.md | Sparse attention closes ~60% of the gap | 6 min |
+        | rlhf-survey.md | Clean pairs beat volume | 9 min |
+
+        ## Next steps
+        - [x] Summarise the notes
+        - [ ] Re-run the eval set on the 8B local model
+          - Compare with last week's 0.81
+        - [ ] Draft the reading list for Friday
 
         I saved the full version as `weekly-digest.md`. Want me to schedule this as a weekly task?
         """, runId: "r-demo-1", model: "openrouter:deepseek/deepseek-chat-v3.1", toolCalls: [
