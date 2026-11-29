@@ -40,6 +40,7 @@ private struct ChatScreen: View {
     @State private var unread = false
     @State private var viewport: CGFloat = 0
     @State private var dictation = Dictation()
+    @State private var repoActions = RepoActions()
 
     /// The desktop's new-chat pills (ui/src/views/Chat.tsx).
     private static let pills: [(label: String, prompt: String, icon: String)] = [
@@ -83,14 +84,8 @@ private struct ChatScreen: View {
         ScrollView { transcript }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(vm.isEmpty ? .top : .bottom)
-            .onScrollGeometryChange(for: Bool.self) { g in
-                g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom >= g.contentSize.height - 60
-            } action: { _, bottom in
-                atBottom = bottom
-                if bottom { unread = false }
-                // Your own scroll decides: down to the end follows the stream, up to read stops it.
-                if dragging { following = bottom }
-            }
+            // Tapping the conversation puts the keyboard away (buttons in it still work).
+            .simultaneousGesture(TapGesture().onEnded { focused = false })
             .onScrollGeometryChange(for: CGFloat.self) { g in
                 g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
             } action: { _, h in viewport = h }
@@ -133,7 +128,14 @@ private struct ChatScreen: View {
                     .frame(minHeight: max(0, viewport - 32), alignment: .top)
                 }
             }
+            // The end of the chat: while it's on screen you're at the bottom and the ↓ button hides.
             Color.clear.frame(height: 1).id("bottom")
+                .onScrollVisibilityChange(threshold: 0.01) { visible in
+                    atBottom = visible
+                    if visible { unread = false }
+                    // Your own scroll decides: down to the end follows the stream, up to read stops it.
+                    if dragging { following = visible }
+                }
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
@@ -327,7 +329,12 @@ private struct ChatScreen: View {
             }
             .padding(.horizontal, 12)
 
-            if !vm.repos.isEmpty { RepoChip(vm: vm) { linkingRepo = true } }
+            if let m = repoActions.message {
+                Text(m).font(.caption).foregroundStyle(repoActions.failed ? Palette.err : Palette.muted).lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .transition(.opacity)
+            }
             if !vm.attachments.isEmpty || vm.uploading {
                 HStack(spacing: 8) {
                     if vm.uploading { ProgressView().controlSize(.small) }
@@ -349,6 +356,7 @@ private struct ChatScreen: View {
             } else {
             HStack(alignment: .bottom, spacing: 8) {
                 plusMenu
+                if !vm.repos.isEmpty { RepoButton(vm: vm, actions: repoActions) { linkingRepo = true } }
                 TextField(vm.live != nil && app.capabilities.computer ? "Steer it while it works" : "Ask Syph", text: $vm.draft, axis: .vertical)
                     .lineLimit(1...6)
                     .focused($focused)
@@ -374,6 +382,7 @@ private struct ChatScreen: View {
         }
         .padding(.bottom, 6)
         .animation(.smooth, value: vm.error)
+        .animation(.smooth, value: repoActions.message)
         .animation(.smooth, value: vm.live == nil)
         .animation(.smooth, value: focused)
     }

@@ -350,59 +350,62 @@ final class RepoActions {
     }
 }
 
-/// The chip above the chat bar: which repo this chat is working on, with pull / push.
-struct RepoChip: View {
+/// The small GitHub button in the chat bar: which repo this chat works on, with pull / push in its menu.
+/// A dot shows uncommitted changes (amber) or commits to push (blue). Results show above the chat bar.
+struct RepoButton: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
     var vm: ChatViewModel
+    var actions: RepoActions
     var onLink: () -> Void
-    @State private var actions = RepoActions()
 
     var body: some View {
         if let r = vm.activeRepo {
-            VStack(alignment: .leading, spacing: 6) {
-                Menu {
-                    if vm.repos.count > 1 {
-                        Section("Working on") {
-                            ForEach(vm.repos) { x in
-                                Button { vm.setActiveRepo(x) } label: { Label(x.name, systemImage: x.path == r.path ? "checkmark" : "shippingbox") }
-                            }
-                        }
-                    }
-                    Section {
-                        Button { actions.run("Pull", { try await app.backend.pullRepo(r.path) }, then: vm.loadRepos) } label: { Label("Pull latest", systemImage: "arrow.down.circle") }
-                        Button { actions.run("Push", { try await app.backend.pushRepo(r.path) }, then: vm.loadRepos) } label: {
-                            Label((r.ahead ?? 0) > 0 ? "Push \(r.ahead!) commit\(r.ahead == 1 ? "" : "s")" : "Push", systemImage: "arrow.up.circle")
-                        }
-                    }
-                    Section {
-                        if let u = URL(string: r.url) { Button { openURL(u) } label: { Label("Open on GitHub", systemImage: "safari") } }
-                        Button { UIPasteboard.general.string = r.path; Haptic.success() } label: { Label("Copy folder path", systemImage: "folder") }
-                        Button(action: onLink) { Label("Link another repo", systemImage: "plus") }
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        if actions.busy != nil { ProgressView().controlSize(.mini) }
-                        else { Image(systemName: "shippingbox.fill").font(.caption).foregroundStyle(Palette.accent) }
-                        Text(r.name).font(.footnote.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
-                        RepoBadges(repo: r)
-                        Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.faint)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .glassCapsule()
+            Menu {
+                Section {
+                    Text([r.name, r.branch].compactMap { $0 }.joined(separator: " · "))
                 }
-                .simultaneousGesture(TapGesture().onEnded { Haptic.tap() })
-                if let m = actions.message {
-                    Text(m).font(.caption).foregroundStyle(actions.failed ? Palette.err : Palette.muted).lineLimit(2)
-                        .padding(.horizontal, 6)
-                        .transition(.opacity)
+                if vm.repos.count > 1 {
+                    Section("Working on") {
+                        ForEach(vm.repos) { x in
+                            Button { vm.setActiveRepo(x) } label: { Label(x.name, systemImage: x.path == r.path ? "checkmark" : "shippingbox") }
+                        }
+                    }
+                }
+                Section {
+                    Button { actions.run("Pull", { try await app.backend.pullRepo(r.path) }, then: vm.loadRepos) } label: {
+                        Label((r.behind ?? 0) > 0 ? "Pull \(r.behind!) new commit\(r.behind == 1 ? "" : "s")" : "Pull latest", systemImage: "arrow.down.circle")
+                    }
+                    Button { actions.run("Push", { try await app.backend.pushRepo(r.path) }, then: vm.loadRepos) } label: {
+                        Label((r.ahead ?? 0) > 0 ? "Push \(r.ahead!) commit\(r.ahead == 1 ? "" : "s")" : "Push", systemImage: "arrow.up.circle")
+                    }
+                }
+                Section {
+                    if let u = URL(string: r.url) { Button { openURL(u) } label: { Label("Open on GitHub", systemImage: "safari") } }
+                    Button { UIPasteboard.general.string = r.path; Haptic.success() } label: { Label("Copy folder path", systemImage: "folder") }
+                    Button(action: onLink) { Label("Link another repo", systemImage: "plus") }
+                }
+            } label: {
+                ZStack {
+                    if actions.busy != nil { ProgressView().controlSize(.small) }
+                    else { Image("GitHubMark").renderingMode(.template).resizable().scaledToFit().frame(width: 17, height: 17) }
+                }
+                .foregroundStyle(Palette.text)
+                .frame(width: 38, height: 38)
+                .background(Palette.surface3.opacity(0.8), in: Circle())
+                .overlay(alignment: .topTrailing) {
+                    if !r.exists { dot(Palette.err) }
+                    else if (r.dirty ?? 0) > 0 { dot(Palette.warn) }
+                    else if (r.ahead ?? 0) > 0 { dot(Palette.accent) }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .animation(.smooth, value: actions.message)
+            .accessibilityLabel("GitHub: \(r.name)")
+            .simultaneousGesture(TapGesture().onEnded { Haptic.tap() })
         }
+    }
+
+    private func dot(_ c: Color) -> some View {
+        Circle().fill(c).frame(width: 9, height: 9).overlay(Circle().strokeBorder(Palette.bg, lineWidth: 1.5)).offset(x: 1, y: -1)
     }
 }
 
