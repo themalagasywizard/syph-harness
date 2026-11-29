@@ -225,9 +225,22 @@ function AttachmentChips({ items, uploading = 0, onRemove }: { items: Attachment
   );
 }
 
-function FileList({ files }: { files: FileRef[] }) {
+/** The answer's results (see markFinal in the core); everything else the run wrote folds behind one button. */
+function FileList({ files, live }: { files: FileRef[]; live?: boolean }) {
   const { showFile } = useApp();
-  return <div className="files">{files.map((f) => <FileCard key={f.path} f={f} onPreview={showFile} />)}</div>;
+  const [all, setAll] = useState(false);
+  const marked = files.some((f) => f.final !== undefined);
+  const results = live ? [] : marked ? files.filter((f) => f.final) : files.length <= 2 ? files : [];
+  const others = files.filter((f) => !results.includes(f));
+  const n = others.length;
+  const label = live ? `${n} file${n === 1 ? "" : "s"} so far` : `${n} ${results.length ? "more " : ""}file${n === 1 ? "" : "s"}`;
+  return (
+    <div className="files">
+      {results.map((f) => <FileCard key={f.path} f={f} onPreview={showFile} />)}
+      {n > 0 && <button className="files-more" onClick={() => setAll(!all)} aria-expanded={all}>{label} {all ? "▴" : "▾"}</button>}
+      {all && others.map((f) => <FileCard key={f.path} f={f} onPreview={showFile} />)}
+    </div>
+  );
 }
 
 interface Approval {
@@ -291,7 +304,7 @@ function AssistantTurn({ turn, chatId, streaming, approval, onApprove, note, sta
         {!!turn.plan?.length && <PlanCard steps={turn.plan} live={streaming} />}
         {!!turn.toolCalls?.length && <ToolGroup calls={turn.toolCalls} live={streaming} startedAt={startedAt} durationMs={turn.durationMs} />}
         {turn.toolCalls?.filter((t) => t.name === "propose_ui_change" && t.ok).map((t) => /\((pr_\w+)\)/.exec(t.result ?? "")?.[1]).filter(Boolean).map((pid) => <UiProposalCard key={pid} id={pid!} />)}
-        {!!turn.files?.length && <FileList files={turn.files} />}
+        {!!turn.files?.length && <FileList files={turn.files} live={streaming} />}
         {note && <div className="note">{note}</div>}
         {approval?.tool === "shell" && <CommandApproval args={(approval.args ?? {}) as any} reason={approval.reason} onAnswer={(a) => onApprove?.(a)} />}
         {approval && approval.tool !== "shell" && (

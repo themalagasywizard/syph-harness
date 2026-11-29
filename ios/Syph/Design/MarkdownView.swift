@@ -1,10 +1,23 @@
 import SwiftUI
 
 /// Renders the Markdown Syph writes: headings, paragraphs, bullet and numbered lists,
-/// quotes, fenced code (with copy) and inline styles.
+/// quotes, fenced code (with copy) and inline styles. Text follows the iPhone's text size
+/// (Dynamic Type), and the run's file names become links that open the file.
 struct MarkdownView: View {
     var text: String
-    var size: CGFloat = 16
+    /// Files the answer may name; each mention links to it (see `FileLink`).
+    var files: [FileRef] = []
+    /// The body size at the default text size; it scales with the user's setting.
+    @ScaledMetric private var size: CGFloat
+
+    init(text: String, size: CGFloat = 17, files: [FileRef] = []) {
+        self.text = text
+        self.files = files
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .body)
+    }
+
+    /// Room between lines: about 1.4x the font size, for long reading on a phone.
+    private var leading: CGFloat { (size * 0.38).rounded() }
 
     enum Block: Hashable {
         case heading(Int, String)
@@ -17,7 +30,7 @@ struct MarkdownView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: (size * 0.85).rounded()) {
             ForEach(Array(Self.parse(text).enumerated()), id: \.offset) { _, b in
                 block(b)
             }
@@ -28,32 +41,35 @@ struct MarkdownView: View {
     @ViewBuilder private func block(_ b: Block) -> some View {
         switch b {
         case .heading(let level, let s):
-            inline(s).font(.system(size: level == 1 ? size + 6 : level == 2 ? size + 3 : size + 1, weight: .bold))
-                .padding(.top, 4)
+            // Clear steps, with more room above than below, so sections read as sections.
+            inline(s).font(.system(size: (size * (level == 1 ? 1.3 : level == 2 ? 1.18 : 1.06)).rounded(), weight: level == 1 ? .bold : .semibold))
+                .lineSpacing(2)
+                .padding(.top, (size * 0.45).rounded())
+                .accessibilityAddTraits(.isHeader)
         case .paragraph(let s):
-            inline(s).font(.system(size: size)).lineSpacing(3)
+            inline(s).font(.system(size: size)).lineSpacing(leading)
         case .bullet(let items):
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: (size * 0.45).rounded()) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Circle().fill(Palette.muted).frame(width: 5, height: 5).alignmentGuide(.firstTextBaseline) { $0[.bottom] + size * 0.28 }
-                        inline(it).font(.system(size: size)).lineSpacing(3)
+                        inline(it).font(.system(size: size)).lineSpacing(leading)
                     }
                 }
             }
         case .numbered(let items):
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: (size * 0.45).rounded()) {
                 ForEach(Array(items.enumerated()), id: \.offset) { i, it in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("\(i + 1).").font(.system(size: size, weight: .semibold).monospacedDigit()).foregroundStyle(Palette.muted)
-                        inline(it).font(.system(size: size)).lineSpacing(3)
+                        inline(it).font(.system(size: size)).lineSpacing(leading)
                     }
                 }
             }
         case .quote(let s):
             HStack(spacing: 12) {
                 Capsule().fill(Palette.accent.opacity(0.6)).frame(width: 3)
-                inline(s).font(.system(size: size)).foregroundStyle(Palette.muted)
+                inline(s).font(.system(size: size)).lineSpacing(leading).foregroundStyle(Palette.muted)
             }
         case .code(let lang, let code):
             CodeBlock(lang: lang, code: code)
@@ -69,6 +85,7 @@ struct MarkdownView: View {
                 a[run.range].font = .system(size: size - 2, design: .monospaced)
                 a[run.range].backgroundColor = Palette.surface3
             }
+            FileLink.mark(&a, files: files)
             for run in a.runs where run.link != nil {
                 a[run.range].foregroundColor = Palette.accent
             }
@@ -119,6 +136,36 @@ struct MarkdownView: View {
         if let code { out.append(.code(lang, code.joined(separator: "\n"))) }
         flush()
         return out
+    }
+}
+
+/// Links from an answer's text to the files the run made: `syph-file://open?path=…`.
+enum FileLink {
+    static let scheme = "syph-file"
+
+    static func url(_ f: FileRef) -> URL? {
+        var c = URLComponents()
+        c.scheme = scheme
+        c.host = "open"
+        c.queryItems = [URLQueryItem(name: "path", value: f.path)]
+        return c.url
+    }
+
+    static func path(_ url: URL) -> String? {
+        guard url.scheme == scheme else { return nil }
+        return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "path" }?.value
+    }
+
+    /// Turns each mention of a file's name into a link to it, in plain text and in `code`.
+    static func mark(_ a: inout AttributedString, files: [FileRef]) {
+        for f in files where f.name.count > 2 && f.exists != false {
+            guard let link = url(f) else { continue }
+            var from = a.startIndex
+            while from < a.endIndex, let r = a[from...].range(of: f.name, options: .caseInsensitive) {
+                if a[r].link == nil { a[r].link = link }
+                from = r.upperBound
+            }
+        }
     }
 }
 

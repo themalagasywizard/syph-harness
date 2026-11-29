@@ -127,6 +127,8 @@ export interface FileRef {
   size: number;
   rel?: string;
   exists?: boolean;
+  /** A result of the run, shown in the answer; the rest sit behind "more files". */
+  final?: boolean;
 }
 
 export interface RepoLink {

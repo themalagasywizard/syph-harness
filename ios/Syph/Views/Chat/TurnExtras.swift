@@ -82,43 +82,101 @@ enum FileKind {
     }
 }
 
-/// Cards for the files an answer created or changed. Tap one to preview it.
+/// The files an answer made, kept out of the way of the text: only its results are shown
+/// (the files the answer names, or the newest in each folder; see `markFinal` in the core).
+/// Everything else the run wrote sits behind one quiet "more files" chip.
 struct FileCards: View {
     var files: [FileRef]
-    @State private var preview: FileRef?
+    /// The run is still going: results aren't known yet, so it's just a count.
+    var streaming = false
+    var onOpen: (FileRef) -> Void
+    @State private var showAll = false
+
+    private var results: [FileRef] {
+        if streaming { return [] }
+        if files.contains(where: { $0.final != nil }) { return files.filter { $0.final == true } }
+        // Answers from before results were marked: one or two files are shown, more fold away.
+        return files.count <= 2 ? files : []
+    }
+
+    private var others: [FileRef] {
+        let shown = Set(results.map(\.path))
+        return files.filter { !shown.contains($0.path) }
+    }
+
+    private var moreLabel: String {
+        let n = others.count
+        let noun = n == 1 ? "file" : "files"
+        if streaming { return "\(n) \(noun) so far" }
+        return results.isEmpty ? "\(n) \(noun)" : "\(n) more \(noun)"
+    }
 
     var body: some View {
-        VStack(spacing: 8) {
-            ForEach(files) { f in
-                Button { Haptic.tap(); preview = f } label: { FileRow(file: f) }
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(results) { f in
+                Button { Haptic.tap(); onOpen(f) } label: { FileRow(file: f) }
                     .buttonStyle(.pressable)
             }
+            if !others.isEmpty {
+                Button {
+                    Haptic.tap()
+                    withAnimation(.snappy(duration: 0.25)) { showAll.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc.on.doc").font(.caption)
+                        Text(moreLabel).font(.footnote.weight(.medium)).monospacedDigit()
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                            .rotationEffect(.degrees(showAll ? 180 : 0))
+                    }
+                    .foregroundStyle(Palette.muted)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 32)
+                    .background(Palette.surface2.opacity(0.6), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Palette.stroke))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(showAll ? "Hide" : "Show") \(moreLabel)")
+                if showAll {
+                    VStack(spacing: 6) {
+                        ForEach(others) { f in
+                            Button { Haptic.tap(); onOpen(f) } label: { FileRow(file: f, compact: true) }
+                                .buttonStyle(.pressable)
+                        }
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
         }
-        .sheet(item: $preview) { f in FilePreviewSheet(file: f) }
     }
 }
 
 struct FileRow: View {
     var file: FileRef
+    /// The quieter row used for the files behind "more files".
+    var compact = false
     var body: some View {
         let (icon, color) = FileKind.icon(file.name)
-        HStack(spacing: 12) {
-            IconTile(system: icon, color: color, size: 38)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(file.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
-                Text([file.action == "modified" ? "Changed" : "Created", FileKind.size(file.size), file.rel].compactMap { $0 }.joined(separator: " · "))
+        HStack(spacing: compact ? 10 : 12) {
+            IconTile(system: icon, color: color, size: compact ? 28 : 34)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(file.name).font((compact ? Font.footnote : .subheadline).weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
+                Text([file.action == "modified" ? "Changed" : "Created", FileKind.size(file.size), compact ? nil : file.rel].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
             }
             Spacer(minLength: 6)
             if file.exists == false {
                 Tag(text: "Gone", color: Palette.faint)
             } else {
-                Image(systemName: "eye").font(.subheadline).foregroundStyle(Palette.muted)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint)
             }
         }
-        .padding(10)
-        .background(Palette.surface2.opacity(0.75), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.stroke))
+        .padding(.horizontal, compact ? 8 : 10)
+        .padding(.vertical, compact ? 6 : 8)
+        .background(Palette.surface2.opacity(compact ? 0.45 : 0.75), in: RoundedRectangle(cornerRadius: compact ? 12 : 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: compact ? 12 : 16, style: .continuous).strokeBorder(Palette.stroke))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens a preview")
     }
 }
 

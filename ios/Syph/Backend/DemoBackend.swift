@@ -79,12 +79,15 @@ final class DemoBackend: SyphBackend, @unchecked Sendable {
         - Re-run the eval set on the 8B local model
         - Draft the reading list for Friday
 
-        Want me to schedule this as a weekly task?
+        I saved the full version as `weekly-digest.md`. Want me to schedule this as a weekly task?
         """, runId: "r-demo-1", model: "openrouter:deepseek/deepseek-chat-v3.1", toolCalls: [
             ToolCallView(id: "c1", name: "list_files", args: ["path": "notes"], result: "attention.md\nrlhf-survey.md", ok: true, ms: 12),
             ToolCallView(id: "c2", name: "read_file", args: ["path": "notes/attention.md"], result: "# Attention\nSparse attention…", ok: true, ms: 9),
         ], rating: "up", files: [
-            FileRef(path: Self.demoFolder + "\\reports\\weekly-digest.md", name: "weekly-digest.md", action: "created", size: 1840, rel: "reports/weekly-digest.md"),
+            FileRef(path: Self.demoFolder + "\\reports\\weekly-digest.md", name: "weekly-digest.md", action: "created", size: 1840, rel: "reports/weekly-digest.md", final: true),
+            FileRef(path: Self.demoFolder + "\\reports\\draft-1.md", name: "draft-1.md", action: "created", size: 1210, rel: "reports/draft-1.md", final: false),
+            FileRef(path: Self.demoFolder + "\\reports\\draft-2.md", name: "draft-2.md", action: "created", size: 1532, rel: "reports/draft-2.md", final: false),
+            FileRef(path: Self.demoFolder + "\\reports\\sources.csv", name: "sources.csv", action: "created", size: 640, rel: "reports/sources.csv", final: false),
         ], plan: [
             PlanStep(text: "List the notes in the project", status: "done"),
             PlanStep(text: "Read each note", status: "done"),

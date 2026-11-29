@@ -32,6 +32,13 @@ private struct ChatScreen: View {
     @State private var showThreads = false
     @State private var showFolders = false
     @State private var showTerminal = false
+    /// Reading-first scrolling: the view follows new text only after you've scrolled to the end yourself.
+    @State private var following = true
+    @State private var atBottom = true
+    @State private var dragging = false
+    /// New text arrived below the fold while you were reading.
+    @State private var unread = false
+    @State private var viewport: CGFloat = 0
 
     /// The desktop's new-chat pills (ui/src/views/Chat.tsx).
     private static let pills: [(label: String, prompt: String, icon: String)] = [
@@ -70,45 +77,106 @@ private struct ChatScreen: View {
     }
 
     private func conversation(_ proxy: ScrollViewProxy) -> some View {
-            ScrollView { transcript }
+        ScrollView { transcript }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(vm.isEmpty ? .top : .bottom)
-            .onChange(of: vm.live?.content) { scroll(proxy) }
-            .onChange(of: scrollKey) { scroll(proxy, animated: true) }
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom >= g.contentSize.height - 60
+            } action: { _, bottom in
+                atBottom = bottom
+                if bottom { unread = false }
+                // Your own scroll decides: down to the end follows the stream, up to read stops it.
+                if dragging { following = bottom }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { g in
+                g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
+            } action: { _, h in viewport = h }
+            .onScrollPhaseChange { _, phase in
+                dragging = phase == .interacting || phase == .tracking || phase == .decelerating
+            }
+            .onChange(of: vm.live?.content) { follow(proxy) }
+            .onChange(of: scrollKey) { follow(proxy, animated: true) }
+            .onChange(of: vm.pendingUser?.id) { _, id in if id != nil { pin(proxy) } }
+            .overlay(alignment: .bottom) { jumpButton(proxy) }
+            .animation(.snappy(duration: 0.2), value: atBottom)
             .safeAreaInset(edge: .bottom, spacing: 0) { composer }
     }
 
+    /// Where the newest exchange starts: your last message (thread updates and follow-ups don't count).
+    private var lastExchange: Int {
+        let turns = vm.turns
+        return turns.lastIndex { $0.role == .user && $0.threadUpdate == nil && $0.auto != true } ?? turns.count
+    }
+
     private var transcript: some View {
-                LazyVStack(alignment: .leading, spacing: 24) {
-                    if vm.isEmpty {
-                        hero
-                    } else {
-                        ForEach(vm.turns) { t in
-                            if let u = t.threadUpdate {
-                                ThreadUpdateCard(update: u).id(t.id)
-                            } else if t.auto == true {
-                                Label("Following up on the thread update", systemImage: "arrow.triangle.branch")
-                                    .font(.caption).foregroundStyle(Palette.faint).id(t.id)
-                            } else if t.role == .user {
-                                UserBubble(text: t.content, attachments: t.attachments ?? []).id(t.id)
-                                    .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
-                            } else {
-                                AssistantTurnView(turn: t, chatId: vm.chat?.id, duration: vm.duration(of: t),
-                                                  last: t.id == vm.turns.last?.id && vm.live == nil, settle: t.id == vm.justFinished,
-                                                  onSend: { text in Task { await vm.send(text) } }, onRetry: { Task { await vm.retry() } },
-                                                  onPickModel: { m, start in Task { await vm.pickModel(m, pendingStart: start) } }).id(t.id)
-                            }
-                        }
+        let turns = vm.turns
+        let split = min(lastExchange, turns.count)
+        let hasLatest = split < turns.count || vm.live != nil
+        return LazyVStack(alignment: .leading, spacing: 24) {
+            if vm.isEmpty {
+                hero
+            } else {
+                ForEach(Array(turns[..<split])) { t in row(t) }
+                if hasLatest {
+                    // The newest exchange takes at least a screen, so your message can sit at the top
+                    // while the answer grows beneath it (as in the ChatGPT and Claude apps).
+                    VStack(alignment: .leading, spacing: 24) {
+                        ForEach(Array(turns[split...])) { t in row(t) }
                         if let live = vm.live {
                             AssistantTurnView(turn: live, chatId: nil, streaming: true, approval: vm.approval, note: vm.note, onApprove: vm.answer, onAlways: vm.allowAlways, startedAt: vm.liveStarted, steering: vm.steered)
                                 .id("live")
                         }
                     }
-                    Color.clear.frame(height: 1).id("bottom")
+                    .frame(minHeight: max(0, viewport - 32), alignment: .top)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
+            }
+            Color.clear.frame(height: 1).id("bottom")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 16)
+    }
+
+    @ViewBuilder private func row(_ t: Turn) -> some View {
+        if let u = t.threadUpdate {
+            ThreadUpdateCard(update: u).id(t.id)
+        } else if t.auto == true {
+            Label("Following up on the thread update", systemImage: "arrow.triangle.branch")
+                .font(.caption).foregroundStyle(Palette.faint).id(t.id)
+        } else if t.role == .user {
+            UserBubble(text: t.content, attachments: t.attachments ?? []).id(t.id)
+                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
+        } else {
+            AssistantTurnView(turn: t, chatId: vm.chat?.id, duration: vm.duration(of: t),
+                              last: t.id == vm.turns.last?.id && vm.live == nil, settle: t.id == vm.justFinished,
+                              onSend: { text in Task { await vm.send(text) } }, onRetry: { Task { await vm.retry() } },
+                              onPickModel: { m, start in Task { await vm.pickModel(m, pendingStart: start) } }).id(t.id)
+        }
+    }
+
+    /// The round "↓" button over the chat bar when you're away from the end; a dot means new text.
+    @ViewBuilder private func jumpButton(_ proxy: ScrollViewProxy) -> some View {
+        if !atBottom && !vm.isEmpty {
+            Button {
+                Haptic.tap()
+                following = true
+                unread = false
+                scroll(proxy, animated: true)
+            } label: {
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.text)
+                    .frame(width: 40, height: 40)
+                    .glass(radius: 20)
+                    .overlay(alignment: .topTrailing) {
+                        if unread { Circle().fill(Palette.accent).frame(width: 9, height: 9).offset(x: 1, y: -1) }
+                    }
+            }
+            .buttonStyle(.pressable)
+            .padding(.bottom, 10)
+            .transition(.scale(scale: 0.8).combined(with: .opacity))
+            .accessibilityLabel(unread ? "Jump to the newest text" : "Jump to the end")
+        }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -176,6 +244,21 @@ private struct ChatScreen: View {
         if vm.isThread { return [p, "Thread"].compactMap { $0 }.joined(separator: " · ") }
         if app.isStandalone { return vm.readOnly ? "From your computer · read only" : "On this iPhone" }
         return p
+    }
+
+    /// Keeps up with new text only while you're following; otherwise marks it as unread.
+    private func follow(_ proxy: ScrollViewProxy, animated: Bool = false) {
+        if following { scroll(proxy, animated: animated) }
+        else if !atBottom { unread = true }
+    }
+
+    /// When you send, your message moves to the top and the answer grows below it.
+    private func pin(_ proxy: ScrollViewProxy) {
+        following = false
+        unread = false
+        DispatchQueue.main.async {
+            withAnimation(.smooth) { proxy.scrollTo("pending", anchor: .top) }
+        }
     }
 
     private func scroll(_ proxy: ScrollViewProxy, animated: Bool = false) {
@@ -434,6 +517,7 @@ struct AssistantTurnView: View {
     @State private var copied = false
     @State private var feedback: Feedback = .none
     @State private var expectation = ""
+    @State private var preview: FileRef?
 
     enum Feedback { case none, open, saved }
 
@@ -469,17 +553,17 @@ struct AssistantTurnView: View {
             if let f = turn.failure, f.kind == "credits", !streaming {
                 CreditsCard(failure: f, onRetry: last ? onRetry : nil)
             } else if let q = turn.question, !streaming {
-                if hasIntro(q) { MarkdownView(text: turn.content).textSelection(.enabled) }
+                if hasIntro(q) { MarkdownView(text: turn.content, files: turn.files ?? []).textSelection(.enabled) }
                 QuestionCard(question: q, disabled: !last, onAnswer: { onSend?($0) }, onPickModel: { m, s in onPickModel?(m, s) })
             } else if !turn.content.isEmpty {
-                MarkdownView(text: turn.content + (streaming ? " ▍" : ""))
+                MarkdownView(text: turn.content + (streaming ? " ▍" : ""), files: streaming ? [] : turn.files ?? [])
                     .textSelection(.enabled)
             } else if streaming && approval == nil {
                 TypingDots()
             }
             if !streaming, last, let r = turn.stopReason { StopCard(reason: r, disabled: false) { onSend?($0) } }
 
-            if let files = turn.files, !files.isEmpty { FileCards(files: files) }
+            if let files = turn.files, !files.isEmpty { FileCards(files: files, streaming: streaming) { preview = $0 } }
 
             if !streaming { actions }
             if feedback == .open { feedbackBox }
@@ -490,6 +574,13 @@ struct AssistantTurnView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { rating = turn.rating }
+        // A file named in the answer is a link: open it here rather than in Safari.
+        .environment(\.openURL, OpenURLAction { url in
+            guard let path = FileLink.path(url) else { return .systemAction }
+            if let f = turn.files?.first(where: { $0.path == path }) { Haptic.tap(); preview = f }
+            return .handled
+        })
+        .sheet(item: $preview) { f in FilePreviewSheet(file: f) }
     }
 
     /// The answer has text besides the question itself (an explanation above it).

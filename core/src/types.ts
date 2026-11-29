@@ -376,6 +376,8 @@ export interface FileRef {
   size: number;
   /** Path inside the workspace or project folder, when it is in one. */
   rel?: string;
+  /** A result of the run, shown in the answer. Other files the run made sit behind "more files". */
+  final?: boolean;
 }
 
 export interface Task {
