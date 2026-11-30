@@ -31,14 +31,15 @@ const INSTRUCTIONS_FILE = "cache/chatgpt-codex-instructions.md";
  * it answers (see listChatGptModels); this list stands in when it doesn't.
  */
 export const CHATGPT_MODELS = [
+  // GPT-6.2 (openai.com/index/introducing-gpt-6-2-astra-sol): Astra is the frontier model, Sol the everyday one.
+  { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", contextWindow: 272_000 },
+  { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", contextWindow: 272_000 },
+  { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", contextWindow: 272_000 },
+  { id: "gpt-5.6", label: "GPT-5.6", contextWindow: 272_000 },
   { id: "gpt-5.4", label: "GPT-5.4", contextWindow: 272_000 },
   { id: "gpt-5.3-codex", label: "GPT-5.3 Codex", contextWindow: 272_000 },
-  { id: "gpt-5.2", label: "GPT-5.2", contextWindow: 272_000 },
-  { id: "gpt-5.2-codex", label: "GPT-5.2 Codex", contextWindow: 272_000 },
-  { id: "gpt-5.1-codex-max", label: "GPT-5.1 Codex Max", contextWindow: 272_000 },
-  { id: "gpt-5.1-codex-mini", label: "GPT-5.1 Codex Mini", contextWindow: 272_000 },
 ];
-export const CHATGPT_DEFAULT = "chatgpt:gpt-5.4";
+export const CHATGPT_DEFAULT = "chatgpt:gpt-6.2-sol";
 
 // ---------- Stored sign-in ----------
 
@@ -316,9 +317,10 @@ export function toResponsesInput(messages: ChatMessage[]): { system: string; inp
   return { system: system.join("\n\n"), input };
 }
 
-/** Syph's effort levels in the backend's terms (it takes low, medium, high, and xhigh on some models). */
+/** Syph's effort levels in the backend's terms: GPT-6.x takes up to max, recent GPT-5.x up to xhigh. */
 export function codexEffort(effort: string | undefined, model: string): string | undefined {
   if (!effort || effort === "auto") return undefined;
+  if (/^gpt-([6-9]|\d{2,})/.test(model)) return effort === "minimal" ? "low" : effort;
   if (effort === "xhigh" || effort === "max") return /codex-max|gpt-5\.[2-9]/.test(model) ? "xhigh" : "high";
   return effort === "minimal" ? "low" : effort;
 }

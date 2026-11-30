@@ -14,7 +14,7 @@ import { SETTINGS_SECTIONS } from "../settingsIndex";
 
 const MINIMAX_DEFAULT = "minimax:MiniMax-M3.1-Flash";
 const GEMINI_DEFAULT = "gemini:gemini-4-neon";
-const CHATGPT_DEFAULT = "chatgpt:gpt-5.4";
+const CHATGPT_DEFAULT = "chatgpt:gpt-6.2-sol";
 
 const OPEN_KEY = "syph.settingsOpen";
 function readOpen(): string[] {
@@ -192,12 +192,12 @@ export function SettingsView({ section, item }: { section?: string; item?: strin
               <div className="pi"><Bot size={20} /></div>
               <div>
                 <h3>ChatGPT subscription</h3>
-                <p>GPT-5 and Codex models with your ChatGPT Plus or Pro plan, no API key. Pick them as <code>chatgpt:gpt-5.4</code>.</p>
+                <p>GPT-6.2 Astra, GPT-6.2 Sol and the other Codex models with your ChatGPT Plus or Pro plan, no API key. Pick them as <code>chatgpt:gpt-6.2-astra</code>.</p>
                 <ChatGptConnect onChange={refresh} />
                 {cfg.hasChatGpt && <UsageCard provider="chatgpt" />}
                 {cfg.hasChatGpt && (cfg.defaults.chatModel !== CHATGPT_DEFAULT || cfg.defaults.taskModel !== CHATGPT_DEFAULT) && (
                   <button className="btn ghost sm" style={{ marginTop: 10 }} onClick={() => patch({ defaults: { ...cfg.defaults, chatModel: CHATGPT_DEFAULT, taskModel: CHATGPT_DEFAULT } })}>
-                    Use GPT-5.4 for chats and tasks
+                    Use GPT-6.2 Sol for chats and tasks
                   </button>
                 )}
               </div>

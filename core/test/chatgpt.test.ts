@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { complete } from "../src/providers/llm.ts";
 import { getProfile, listModels, resolveModel } from "../src/providers/models.ts";
-import { authFromTokens, authorizeUrl, buildCodexBody, chatGptLimits, chatGptStatus, completeChatGptLogin, CHATGPT_DEFAULT, pkce, startChatGptLogin, toResponsesInput } from "../src/providers/chatgpt.ts";
+import { authFromTokens, codexEffort, authorizeUrl, buildCodexBody, chatGptLimits, chatGptStatus, completeChatGptLogin, CHATGPT_DEFAULT, pkce, startChatGptLogin, toResponsesInput } from "../src/providers/chatgpt.ts";
 import { tempHome } from "./helpers.ts";
 
 const jwt = (claims: Record<string, unknown>) => `x.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
@@ -99,11 +99,13 @@ test("chat history becomes Responses input, with tool calls and results paired",
     { type: "function_call", call_id: "c1", name: "ls", arguments: "{}" },
     { type: "function_call_output", call_id: "c1", output: "a.txt" },
   ]);
-  const body = buildCodexBody({ baseUrl: "", model: "gpt-5.4", messages: [{ role: "system", content: "S" }, { role: "user", content: "u" }], effort: "high" }, "OFFICIAL");
+  const body = buildCodexBody({ baseUrl: "", model: "gpt-6.2-astra", messages: [{ role: "system", content: "S" }, { role: "user", content: "u" }], effort: "high" }, "OFFICIAL");
   assert.equal(body.instructions, "OFFICIAL");
   assert.equal((body.input[0] as any).role, "developer", "Syph's prompt moves into a developer message");
   assert.equal(body.store, false);
   assert.deepEqual(body.reasoning, { effort: "high", summary: "auto" });
+  assert.equal(codexEffort("max", "gpt-6.2-astra"), "max", "GPT-6.x takes max");
+  assert.equal(codexEffort("max", "gpt-5.1-codex-mini"), "high");
 });
 
 test("a sign-in pasted by hand is exchanged for tokens and stored outside the agent's reach", async () => {
@@ -155,7 +157,7 @@ test("ChatGPT calls stream text, thinking and tool calls, refresh a rejected tok
     assert.match(String(headers[1].authorization), /^Bearer x\./, "retried with the refreshed token");
     assert.equal(headers[1]["chatgpt-account-id"], "acct_123");
     const b = bodies[1];
-    assert.equal(b.model, "gpt-5.4");
+    assert.equal(b.model, "gpt-6.2-sol");
     assert.equal(b.instructions, "You are Syph.");
     assert.equal(b.store, false);
     assert.equal(b.tools[0].name, "read_file");
@@ -163,7 +165,7 @@ test("ChatGPT calls stream text, thinking and tool calls, refresh a rejected tok
     const limits = chatGptLimits(home)!;
     assert.deepEqual(limits.meters.map((m) => [m.label, m.used]), [["5-hour window", 12], ["Weekly", 40]]);
     const models = await listModels(home);
-    assert.ok(models.some((m) => m.ref === "chatgpt:gpt-5.4" && m.provider === "chatgpt"));
+    assert.ok(models.some((m) => m.ref === "chatgpt:gpt-6.2-astra" && m.provider === "chatgpt"));
   } finally {
     srv.close();
   }

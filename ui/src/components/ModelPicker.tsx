@@ -36,7 +36,7 @@ const EFFORT_LABEL: Record<Effort, string> = { auto: "Auto", low: "Low", medium:
 export function effortLevels(ref?: string): Effort[] {
   const provider = ref && ref.indexOf(":") > 0 ? ref.slice(0, ref.indexOf(":")) : "openrouter";
   if (provider === "minimax") return ["auto", "low", "medium", "high", "xhigh", "max"];
-  if (provider === "chatgpt") return ["auto", "low", "medium", "high", "xhigh"];
+  if (provider === "chatgpt") return /^chatgpt:gpt-([6-9]|\d{2,})/.test(ref ?? "") ? ["auto", "low", "medium", "high", "xhigh", "max"] : ["auto", "low", "medium", "high", "xhigh"];
   if (provider === "openrouter" || provider === "gemini") return ["auto", "low", "medium", "high"];
   return [];
 }
