@@ -15,7 +15,7 @@ export interface UsageMeter {
 }
 
 export interface ProviderUsage {
-  provider: "minimax" | "openrouter" | "gemini";
+  provider: "minimax" | "openrouter" | "gemini" | "chatgpt";
   meters: UsageMeter[];
   checkedAt: number;
   /** Set when nothing could be read: the bar stays hidden and Settings shows why. */

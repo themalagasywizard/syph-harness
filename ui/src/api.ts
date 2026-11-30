@@ -384,6 +384,7 @@ export interface Config {
   hasOpenRouterKey: boolean;
   hasMiniMaxKey?: boolean;
   hasGeminiKey?: boolean;
+  hasChatGpt?: boolean;
 }
 
 export interface BrowserState {
@@ -519,6 +520,7 @@ export const modelLabel = (ref?: string) => {
   const model = i > 0 ? ref.slice(i + 1) : ref;
   if (provider === "minimax") return model.replace(/^MiniMax-/, "MiniMax ").replace(/-/g, " ");
   if (provider === "gemini") return model.replace(/^models\//, "").replace(/^gemini-/, "Gemini ").replace(/-/g, " ").replace(/\b(\w)/g, (c) => c.toUpperCase());
+  if (provider === "chatgpt") return model.replace(/^gpt-/, "GPT-").replace(/-codex/, " Codex").replace(/-(max|mini)\b/g, (s) => ` ${s[1].toUpperCase()}${s.slice(2)}`);
   if (provider !== "openrouter") return `${model} · ${provider}`;
   const name = model.split("/").pop()!;
   return name.replace(/^deepseek-/, "DeepSeek ").replace(/-/g, " ").replace(/\b(\w)/g, (c) => c.toUpperCase());

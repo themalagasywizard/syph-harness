@@ -709,6 +709,7 @@ export function ChatView({ chatId, projectId: initialProject, draft: initialDraf
   const noKey = state && !state.config.hasOpenRouterKey && (model ?? "").startsWith("openrouter:");
   const noMiniMaxKey = state && !state.config.hasMiniMaxKey && (model ?? "").startsWith("minimax:");
   const noGeminiKey = state && !state.config.hasGeminiKey && (model ?? "").startsWith("gemini:");
+  const noChatGpt = state && !state.config.hasChatGpt && (model ?? "").startsWith("chatgpt:");
 
   const activeThreads = (threadData?.threads ?? []).filter((t) => !t.resolved);
   const needsThreads = activeThreads.filter((t) => t.threadState === "blocked" || t.status === "waiting").length;
@@ -858,6 +859,7 @@ export function ChatView({ chatId, projectId: initialProject, draft: initialDraf
         {error && <div className="banner bad">{error}</div>}
         {noKey && <div className="banner">Add your OpenRouter key in <a href="#/settings">Settings</a> to chat with {model?.replace("openrouter:", "")}.</div>}
         {noMiniMaxKey && <div className="banner">Add your MiniMax key in <a href="#/settings">Settings</a> to chat with {modelLabel(model)}.</div>}
+        {noChatGpt && <div className="banner">Sign in with your ChatGPT account in <a href="#/settings">Settings</a> to chat with {modelLabel(model)}.</div>}
         {noGeminiKey && <div className="banner">Add your Google Gemini key in <a href="#/settings">Settings</a> to chat with {modelLabel(model)}.</div>}
         <div
           className={`composer ${dragging ? "dragging" : ""}`}
