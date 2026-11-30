@@ -440,6 +440,13 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.55; }
 .chat-row .row-del { margin-left: auto; opacity: 0; color: var(--muted); display: grid; place-items: center; padding: 2px; flex-shrink: 0; }
 .chat-row:hover .row-del { opacity: 1; }
 .chat-row .row-del:hover { color: var(--err); }
+.chat-row .row-pin + .row-del { margin-left: 0; }
+.recent .chat-row:not(:hover) .row-del { display: none; }
+.recent .nav-item .dot { margin: 0 3.5px; }
+.chat-row .row-pin:hover { color: var(--text); }
+.chat-row .row-icon { flex-shrink: 0; }
+.recent .section-label:first-child { padding-top: 14px; }
+.recent .side-empty { padding: 4px 12px; font-size: 12.5px; }
 .error-text { color: var(--err); font-size: 13px; margin-bottom: 8px; }
 .btn:disabled { opacity: .45; cursor: default; }
 

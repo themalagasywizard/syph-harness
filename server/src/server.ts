@@ -308,7 +308,8 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
     const c = store.getChat(home, p.id);
     if (!c) throw httpError(404, "No such chat");
     // A coordinator and its threads belong to their project for good; a chat moved into a project becomes a thread there.
-    Object.assign(c, pick(body, c.role ? ["title", "model"] : ["title", "model"]));
+    Object.assign(c, pick(body, ["title", "model"]));
+    if (typeof body?.pinned === "boolean") c.pinned = body.pinned || undefined;
     store.saveChat(home, c);
     if (!c.role && body?.projectId && store.getProject(home, String(body.projectId))) store.adoptIntoProject(home, c.id, String(body.projectId));
     return { ok: true };

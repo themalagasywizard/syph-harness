@@ -18,7 +18,7 @@ enum Connection: Equatable {
 }
 
 /// Pages opened from the side menu, pushed over the chat.
-enum Page: Hashable { case projects, tasks, evolve, connectors, settings }
+enum Page: Hashable { case projects, tasks, evolve, connectors, settings, project(String) }
 
 /// Which chat the main screen shows. `.new` carries a fresh id so each new chat starts clean.
 enum ChatRoute: Hashable {

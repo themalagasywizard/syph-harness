@@ -66,6 +66,7 @@ struct Shell: View {
                             case .evolve: EvolveView()
                             case .connectors: ConnectorsView()
                             case .settings: SettingsView()
+                            case .project(let id): ProjectDetailView(id: id)
                             }
                         }
                 }

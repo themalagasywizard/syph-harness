@@ -298,6 +298,8 @@ export interface ChatRecord {
   summary?: string;
   /** For a thread: the user resolved it (hidden from the active list). */
   resolved?: boolean;
+  /** The user pinned it to the top of the sidebar. */
+  pinned?: boolean;
   /** For a thread: the prompt and options it was started with, kept while it waits in the queue. */
   queuedStart?: { prompt: string; model?: string; mode?: "long" };
   /** For a coordinator: thread updates it has not read yet; they go into its history on its next turn. */

@@ -8,6 +8,7 @@ final class DemoBackend: SyphBackend, @unchecked Sendable {
     private var projectList: [Project]
     private var projectInfo: [String: (instructions: String, files: [String])]
     private var chatList: [Chat]
+    private var pinnedIds: Set<String> = []
     private var taskList: [SyphTask]
     private var proposalList: [Proposal]
     private var evalHistory: [EvalSummary]
@@ -179,7 +180,7 @@ final class DemoBackend: SyphBackend, @unchecked Sendable {
                 return p
             }
             let chats = chatList.sorted { ($0.updatedAt ?? "") > ($1.updatedAt ?? "") }.map { c in
-                ChatSummary(id: c.id, title: c.title, projectId: c.projectId, model: c.model, updatedAt: c.updatedAt, status: live[c.id].map { $0.waiting ? "waiting" : "running" })
+                ChatSummary(id: c.id, title: c.title, projectId: c.projectId, model: c.model, updatedAt: c.updatedAt, status: live[c.id].map { $0.waiting ? "waiting" : "running" }, pinned: pinnedIds.contains(c.id) ? true : nil)
             }
             return AppState(
                 config: cfg, projects: projects, chats: chats,
@@ -346,7 +347,9 @@ final class DemoBackend: SyphBackend, @unchecked Sendable {
             if let t = patch["title"]?.string { chatList[i].title = t }
             if let p = patch["projectId"] { chatList[i].projectId = p.string }
             if let m = patch["model"]?.string { chatList[i].model = m }
+            if case .bool(let b)? = patch["pinned"] { if b { pinnedIds.insert(id) } else { pinnedIds.remove(id) } }
         }
+        emit("chats")
     }
     func deleteChat(_ id: String) async throws {
         _ = try? await stopChat(id)

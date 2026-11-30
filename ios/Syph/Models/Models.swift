@@ -181,6 +181,15 @@ struct ChatSummary: Codable, Identifiable, Hashable, Sendable {
     /// "coordinator" for a project's main chat, "thread" for a chat it started.
     var role: String?
     var parentId: String?
+    /// Who started a thread: "coordinator", "user", or "task" (a scheduled task).
+    var origin: String?
+    /// Pinned to the top of the sidebar.
+    var pinned: Bool?
+    /// Set on every run of a scheduled task ("task-<id>").
+    var progressKey: String?
+
+    /// Started by a scheduled task, in a project or not.
+    var isTask: Bool { origin == "task" || (progressKey?.hasPrefix("task-") ?? false) }
 }
 
 struct Chat: Codable, Identifiable, Hashable, Sendable {
