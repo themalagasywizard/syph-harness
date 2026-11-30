@@ -19,6 +19,8 @@ export const CHATGPT_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 const issuer = () => (process.env.SYPH_CHATGPT_ISSUER ?? "https://auth.openai.com").replace(/\/$/, "");
 const callbackPort = () => Number(process.env.SYPH_CHATGPT_CALLBACK_PORT ?? 1455);
 const redirectUri = () => `http://localhost:${callbackPort()}/auth/callback`;
+/** The Codex CLI version Syph presents as; the backend hides newer models (Terra needs 0.159+) from older ones. */
+const CODEX_CLIENT_VERSION = "0.160.0";
 export const CHATGPT_BASE_URL = "https://chatgpt.com/backend-api/codex";
 
 /** Where the tokens live: under secrets/, which the agent's file tools can't read or change. */
@@ -31,13 +33,16 @@ const INSTRUCTIONS_FILE = "cache/chatgpt-codex-instructions.md";
  * it answers (see listChatGptModels); this list stands in when it doesn't.
  */
 export const CHATGPT_MODELS = [
-  // GPT-6.2 (openai.com/index/introducing-gpt-6-2-astra-sol): Astra is the frontier model, Sol the everyday one.
+  // Current Codex models for ChatGPT sign-in (openai.com/index/introducing-gpt-6-2-astra-sol,
+  // learn.chatgpt.com/docs/models). Astra is the frontier model, Sol the everyday one, Terra the fast
+  // one for vision and computer use, Luna the cheapest. gpt-5.4 and gpt-5.3-codex are retired there.
   { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", contextWindow: 272_000 },
-  { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", contextWindow: 272_000 },
+  { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", contextWindow: 500_000 },
+  { id: "gpt-6.1-terra", label: "GPT-6.1 Terra", contextWindow: 272_000 },
+  { id: "gpt-6-luna", label: "GPT-6 Luna", contextWindow: 272_000 },
   { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", contextWindow: 272_000 },
+  { id: "gpt-6-astra", label: "GPT-6 Astra", contextWindow: 272_000 },
   { id: "gpt-5.6", label: "GPT-5.6", contextWindow: 272_000 },
-  { id: "gpt-5.4", label: "GPT-5.4", contextWindow: 272_000 },
-  { id: "gpt-5.3-codex", label: "GPT-5.3 Codex", contextWindow: 272_000 },
 ];
 export const CHATGPT_DEFAULT = "chatgpt:gpt-6.2-sol";
 
@@ -561,7 +566,7 @@ export async function listChatGptModels(home: Home, baseUrl: string): Promise<{ 
   const out = CHATGPT_MODELS.map((m) => ({ ...m }));
   try {
     const auth = await chatGptAuth(home);
-    const res = await fetch(`${baseUrl.replace(/\/$/, "")}/models?client_version=0.99.0`, {
+    const res = await fetch(`${baseUrl.replace(/\/$/, "")}/models?client_version=${CODEX_CLIENT_VERSION}`, {
       headers: { authorization: `Bearer ${auth.access}`, "chatgpt-account-id": auth.accountId, originator: "codex_cli_rs" },
       signal: AbortSignal.timeout(4000),
     });
@@ -571,7 +576,7 @@ export async function listChatGptModels(home: Home, baseUrl: string): Promise<{ 
     for (const m of listed) {
       const id = String(m?.slug ?? m?.id ?? "");
       if (!id || out.some((x) => x.id === id) || m?.visibility === "hide") continue;
-      out.push({ id, label: m?.display_name ?? id.replace(/^gpt-/, "GPT-").replace(/-codex/, " Codex").replace(/-(max|mini)$/, (s) => ` ${s[1].toUpperCase()}${s.slice(2)}`), contextWindow: m?.context_window ?? 272_000 });
+      out.push({ id, label: m?.display_name ?? id.replace(/^gpt-/, "GPT-").replace(/-codex/, " Codex").replace(/-(astra|sol|terra|luna)\b/, (x) => ` ${x[1].toUpperCase()}${x.slice(2)}`).replace(/-(max|mini)$/, (s) => ` ${s[1].toUpperCase()}${s.slice(2)}`), contextWindow: m?.context_window ?? 272_000 });
     }
   } catch {
     /* not signed in or the list isn't there: the known models stand */

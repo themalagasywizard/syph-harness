@@ -64,7 +64,7 @@ test("ChatGPT is a built-in provider with no API key, and needs a sign-in to be 
   const home = tempHome({ providers: [{ name: "openrouter", baseUrl: "https://openrouter.ai/api/v1", apiKeyEnv: "OPENROUTER_API_KEY" }] });
   assert.deepEqual(home.config().providers.find((p) => p.name === "chatgpt"), { name: "chatgpt", baseUrl: "https://chatgpt.com/backend-api/codex" });
   assert.throws(() => resolveModel(CHATGPT_DEFAULT, home), /Sign in/);
-  assert.equal(getProfile(home, CHATGPT_DEFAULT).contextWindow, 272_000);
+  assert.equal(getProfile(home, CHATGPT_DEFAULT).contextWindow, 500_000, "Sol gets its 500K Codex window");
   assert.equal(chatGptStatus(home).connected, false);
 });
 
