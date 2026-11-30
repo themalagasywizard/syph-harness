@@ -576,7 +576,7 @@ export async function listChatGptModels(home: Home, baseUrl: string): Promise<{ 
     for (const m of listed) {
       const id = String(m?.slug ?? m?.id ?? "");
       if (!id || out.some((x) => x.id === id) || m?.visibility === "hide") continue;
-      out.push({ id, label: m?.display_name ?? id.replace(/^gpt-/, "GPT-").replace(/-codex/, " Codex").replace(/-(astra|sol|terra|luna)\b/, (x) => ` ${x[1].toUpperCase()}${x.slice(2)}`).replace(/-(max|mini)$/, (s) => ` ${s[1].toUpperCase()}${s.slice(2)}`), contextWindow: m?.context_window ?? 272_000 });
+      out.push({ id, label: (m?.display_name ?? id.replace(/^gpt-/, "GPT-").replace(/-codex/, " Codex").replace(/-(astra|sol|terra|luna)\b/, (x) => ` ${x[1].toUpperCase()}${x.slice(2)}`).replace(/-(max|mini)$/, (s) => ` ${s[1].toUpperCase()}${s.slice(2)}`)).replace(/-(astra|sol|terra|luna)\b/gi, (x) => ` ${x[1].toUpperCase()}${x.slice(2).toLowerCase()}`), contextWindow: m?.context_window ?? 272_000 });
     }
   } catch {
     /* not signed in or the list isn't there: the known models stand */
