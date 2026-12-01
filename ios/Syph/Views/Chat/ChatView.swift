@@ -32,6 +32,15 @@ private struct ChatScreen: View {
     @State private var showThreads = false
     @State private var showFolders = false
     @State private var showTerminal = false
+    /// Reading-first scrolling: the view follows new text only after you've scrolled to the end yourself.
+    @State private var following = true
+    @State private var atBottom = true
+    @State private var dragging = false
+    /// New text arrived below the fold while you were reading.
+    @State private var unread = false
+    @State private var viewport: CGFloat = 0
+    @State private var dictation = Dictation()
+    @State private var repoActions = RepoActions()
 
     /// The desktop's new-chat pills (ui/src/views/Chat.tsx).
     private static let pills: [(label: String, prompt: String, icon: String)] = [
@@ -59,7 +68,9 @@ private struct ChatScreen: View {
             .task { await vm.load() }
             .onChange(of: app.state?.config.defaults.chatModel) { _, m in if vm.model == nil { vm.model = m } }
             .onChange(of: vm.projectId) { Task { await vm.loadRepos() } }
-            .onDisappear { vm.stopWatching() }
+            .onDisappear { vm.stopWatching(); dictation.stop() }
+            // A soft tap when the first words of an answer arrive.
+            .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: !(vm.live?.content.isEmpty ?? true)) { old, new in new && !old }
     }
 
     /// Changes whenever something new appears in the conversation, to keep it scrolled to the end.
@@ -70,45 +81,109 @@ private struct ChatScreen: View {
     }
 
     private func conversation(_ proxy: ScrollViewProxy) -> some View {
-            ScrollView { transcript }
+        ScrollView { transcript }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(vm.isEmpty ? .top : .bottom)
-            .onChange(of: vm.live?.content) { scroll(proxy) }
-            .onChange(of: scrollKey) { scroll(proxy, animated: true) }
+            // Tapping the conversation puts the keyboard away (buttons in it still work).
+            .simultaneousGesture(TapGesture().onEnded { focused = false })
+            .onScrollGeometryChange(for: CGFloat.self) { g in
+                g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
+            } action: { _, h in viewport = h }
+            .onScrollPhaseChange { _, phase in
+                dragging = phase == .interacting || phase == .tracking || phase == .decelerating
+            }
+            .onChange(of: vm.live?.content) { follow(proxy) }
+            .onChange(of: scrollKey) { follow(proxy, animated: true) }
+            .onChange(of: vm.pendingUser?.id) { _, id in if id != nil { pin(proxy) } }
+            .overlay(alignment: .bottom) { jumpButton(proxy) }
+            .animation(.snappy(duration: 0.2), value: atBottom)
             .safeAreaInset(edge: .bottom, spacing: 0) { composer }
     }
 
+    /// Where the newest exchange starts: your last message (thread updates and follow-ups don't count).
+    private var lastExchange: Int {
+        let turns = vm.turns
+        return turns.lastIndex { $0.role == .user && $0.threadUpdate == nil && $0.auto != true } ?? turns.count
+    }
+
     private var transcript: some View {
-                LazyVStack(alignment: .leading, spacing: 24) {
-                    if vm.isEmpty {
-                        hero
-                    } else {
-                        ForEach(vm.turns) { t in
-                            if let u = t.threadUpdate {
-                                ThreadUpdateCard(update: u).id(t.id)
-                            } else if t.auto == true {
-                                Label("Following up on the thread update", systemImage: "arrow.triangle.branch")
-                                    .font(.caption).foregroundStyle(Palette.faint).id(t.id)
-                            } else if t.role == .user {
-                                UserBubble(text: t.content, attachments: t.attachments ?? []).id(t.id)
-                                    .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
-                            } else {
-                                AssistantTurnView(turn: t, chatId: vm.chat?.id, duration: vm.duration(of: t),
-                                                  last: t.id == vm.turns.last?.id && vm.live == nil, settle: t.id == vm.justFinished,
-                                                  onSend: { text in Task { await vm.send(text) } }, onRetry: { Task { await vm.retry() } },
-                                                  onPickModel: { m, start in Task { await vm.pickModel(m, pendingStart: start) } }).id(t.id)
-                            }
-                        }
+        let turns = vm.turns
+        let split = min(lastExchange, turns.count)
+        let hasLatest = split < turns.count || vm.live != nil
+        return LazyVStack(alignment: .leading, spacing: 24) {
+            if vm.isEmpty {
+                hero
+            } else {
+                ForEach(Array(turns[..<split])) { t in row(t) }
+                if hasLatest {
+                    // The newest exchange takes at least a screen, so your message can sit at the top
+                    // while the answer grows beneath it (as in the ChatGPT and Claude apps).
+                    VStack(alignment: .leading, spacing: 24) {
+                        ForEach(Array(turns[split...])) { t in row(t) }
                         if let live = vm.live {
                             AssistantTurnView(turn: live, chatId: nil, streaming: true, approval: vm.approval, note: vm.note, onApprove: vm.answer, onAlways: vm.allowAlways, startedAt: vm.liveStarted, steering: vm.steered)
                                 .id("live")
                         }
                     }
-                    Color.clear.frame(height: 1).id("bottom")
+                    .frame(minHeight: max(0, viewport - 32), alignment: .top)
                 }
-                .padding(.horizontal, 20)
+            }
+            // The end of the chat: while it's on screen you're at the bottom and the ↓ button hides.
+            Color.clear.frame(height: 1).id("bottom")
+                .onScrollVisibilityChange(threshold: 0.01) { visible in
+                    atBottom = visible
+                    if visible { unread = false }
+                    // Your own scroll decides: down to the end follows the stream, up to read stops it.
+                    if dragging { following = visible }
+                }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 16)
+    }
+
+    @ViewBuilder private func row(_ t: Turn) -> some View {
+        if let u = t.threadUpdate {
+            ThreadUpdateCard(update: u).id(t.id)
+        } else if t.auto == true {
+            Label("Following up on the thread update", systemImage: "arrow.triangle.branch")
+                .font(.caption).foregroundStyle(Palette.faint).id(t.id)
+        } else if t.role == .user {
+            // A little more room above each of your messages marks where a new exchange starts.
+            UserBubble(text: t.content, attachments: t.attachments ?? []).id(t.id)
                 .padding(.top, 8)
-                .padding(.bottom, 16)
+                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
+        } else {
+            AssistantTurnView(turn: t, chatId: vm.chat?.id, duration: vm.duration(of: t),
+                              last: t.id == vm.turns.last?.id && vm.live == nil, settle: t.id == vm.justFinished,
+                              onSend: { text in Task { await vm.send(text) } }, onRetry: { Task { await vm.retry() } },
+                              onPickModel: { m, start in Task { await vm.pickModel(m, pendingStart: start) } }).id(t.id)
+        }
+    }
+
+    /// The round "↓" button over the chat bar when you're away from the end; a dot means new text.
+    @ViewBuilder private func jumpButton(_ proxy: ScrollViewProxy) -> some View {
+        if !atBottom && !vm.isEmpty {
+            Button {
+                Haptic.tap()
+                following = true
+                unread = false
+                scroll(proxy, animated: true)
+            } label: {
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.text)
+                    .frame(width: 40, height: 40)
+                    .glass(radius: 20)
+                    .overlay(alignment: .topTrailing) {
+                        if unread { Circle().fill(Palette.accent).frame(width: 9, height: 9).offset(x: 1, y: -1) }
+                    }
+            }
+            .buttonStyle(.pressable)
+            .padding(.bottom, 10)
+            .transition(.scale(scale: 0.8).combined(with: .opacity))
+            .accessibilityLabel(unread ? "Jump to the newest text" : "Jump to the end")
+        }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -178,6 +253,21 @@ private struct ChatScreen: View {
         return p
     }
 
+    /// Keeps up with new text only while you're following; otherwise marks it as unread.
+    private func follow(_ proxy: ScrollViewProxy, animated: Bool = false) {
+        if following { scroll(proxy, animated: animated) }
+        else if !atBottom { unread = true }
+    }
+
+    /// When you send, your message moves to the top and the answer grows below it.
+    private func pin(_ proxy: ScrollViewProxy) {
+        following = false
+        unread = false
+        DispatchQueue.main.async {
+            withAnimation(.smooth) { proxy.scrollTo("pending", anchor: .top) }
+        }
+    }
+
     private func scroll(_ proxy: ScrollViewProxy, animated: Bool = false) {
         if animated { withAnimation(.smooth) { proxy.scrollTo("bottom", anchor: .bottom) } }
         else { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -239,7 +329,12 @@ private struct ChatScreen: View {
             }
             .padding(.horizontal, 12)
 
-            if !vm.repos.isEmpty { RepoChip(vm: vm) { linkingRepo = true } }
+            if let m = repoActions.message {
+                Text(m).font(.caption).foregroundStyle(repoActions.failed ? Palette.err : Palette.muted).lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .transition(.opacity)
+            }
             if !vm.attachments.isEmpty || vm.uploading {
                 HStack(spacing: 8) {
                     if vm.uploading { ProgressView().controlSize(.small) }
@@ -261,7 +356,8 @@ private struct ChatScreen: View {
             } else {
             HStack(alignment: .bottom, spacing: 8) {
                 plusMenu
-                TextField(vm.live != nil ? "Tell Syph something while it works" : vm.project.map { "Ask Syph in \($0.name)" } ?? (app.isStandalone ? "Ask Syph on this phone" : "Ask Syph"), text: $vm.draft, axis: .vertical)
+                if !vm.repos.isEmpty { RepoButton(vm: vm, actions: repoActions) { linkingRepo = true } }
+                TextField(vm.live != nil && app.capabilities.computer ? "Steer it while it works" : "Ask Syph", text: $vm.draft, axis: .vertical)
                     .lineLimit(1...6)
                     .focused($focused)
                     .font(.body)
@@ -270,7 +366,8 @@ private struct ChatScreen: View {
                     Image(systemName: "bolt.fill").font(.caption).foregroundStyle(Palette.warn).padding(.bottom, 12)
                         .accessibilityLabel("YOLO is on")
                 }
-                sendButton
+                let typed = !vm.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !vm.attachments.isEmpty
+                if dictation.listening || (!typed && vm.live == nil && !vm.uploading) { micButton } else { sendButton }
             }
             .padding(.leading, 6)
             .padding(.trailing, 6)
@@ -278,13 +375,14 @@ private struct ChatScreen: View {
             .glass(radius: 24)
             .padding(.horizontal, 12)
             }
-            if vm.live != nil {
-                Text(app.isStandalone ? "Keep this chat open while it answers on the phone." : app.capabilities.computer ? "Type to steer it while it works. Keeps running on Syph if you leave." : "")
+            if vm.live != nil, app.isStandalone {
+                Text("Keep this chat open while it answers on the phone.")
                     .font(.caption2).foregroundStyle(Palette.faint)
             }
         }
         .padding(.bottom, 6)
         .animation(.smooth, value: vm.error)
+        .animation(.smooth, value: repoActions.message)
         .animation(.smooth, value: vm.live == nil)
         .animation(.smooth, value: focused)
     }
@@ -337,6 +435,25 @@ private struct ChatScreen: View {
 
     private var hasFiles: Bool { vm.chatId != nil && vm.turns.contains { !($0.files ?? []).isEmpty } }
 
+    /// Dictation: tap to talk, tap again to stop. The words land in the message box to check before sending.
+    private var micButton: some View {
+        Button {
+            if dictation.listening { dictation.stop(); return }
+            let base = vm.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            dictation.start { said in vm.draft = base.isEmpty ? said : base + " " + said }
+        } label: {
+            Image(systemName: dictation.listening ? "waveform" : "mic")
+                .font(.system(size: 16, weight: .semibold))
+                .symbolEffect(.variableColor.iterative, isActive: dictation.listening)
+                .foregroundStyle(dictation.listening ? Palette.bg : Palette.text)
+                .frame(width: 38, height: 38)
+                .background(dictation.listening ? Palette.text : Palette.surface3, in: Circle())
+        }
+        .accessibilityLabel(dictation.listening ? "Stop dictating" : "Dictate")
+        .onChange(of: dictation.error) { _, e in if let e { vm.error = e } }
+        .onDisappear { dictation.stop() }
+    }
+
     private var sendButton: some View {
         let typed = !vm.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let ready = typed || !vm.attachments.isEmpty
@@ -344,6 +461,7 @@ private struct ChatScreen: View {
         // While it works: a typed message steers it (on the computer); an empty box stops it.
         let steer = running && typed && app.capabilities.computer
         return Button {
+            dictation.stop()
             if steer { Task { await vm.steer() } }
             else if running { vm.stop() }
             else { Task { await vm.send() } }
@@ -434,6 +552,9 @@ struct AssistantTurnView: View {
     @State private var copied = false
     @State private var feedback: Feedback = .none
     @State private var expectation = ""
+    @State private var preview: FileRef?
+    @State private var showWork = false
+    @State private var selecting = false
 
     enum Feedback { case none, open, saved }
 
@@ -445,43 +566,41 @@ struct AssistantTurnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                if streaming { LivingMark(size: 22, mode: loaderMode, beat: turn.content.count, birth: true, color: approval != nil ? Palette.warn : Palette.text, glow: false) }
-                else if settle { LivingMark(size: 22, mode: .idle, birth: false, color: Palette.muted, glow: false, settle: true) }
-                else { SyphMark(size: 18, color: Palette.muted) }
-                Text("Syph").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.muted)
-                if streaming && approval == nil {
-                    Text(turn.content.isEmpty ? "Thinking" : "Writing").font(.caption).foregroundStyle(Palette.faint)
+            // The work folds into one line: live while it runs, a quiet summary once it's done.
+            if streaming {
+                LiveStatusLine(turn: turn, waiting: approval != nil, startedAt: startedAt,
+                               mark: AnyView(LivingMark(size: 22, mode: loaderMode, beat: turn.content.count, birth: true, color: approval != nil ? Palette.warn : Palette.text, glow: false))) { showWork = true }
+                // The plan stays in view only while it's being worked through.
+                if let plan = turn.plan, !plan.isEmpty, plan.contains(where: { $0.status != "done" }) {
+                    PlanChecklist(steps: plan, streaming: true)
                 }
-            }
-
-            if let plan = turn.plan, !plan.isEmpty {
-                PlanChecklist(steps: plan, streaming: streaming)
-            }
-            if let calls = turn.toolCalls?.filter({ $0.name != "update_plan" && $0.name != "ask_user" }), !calls.isEmpty {
-                ToolChain(calls: calls, streaming: streaming, duration: duration, startedAt: startedAt)
+            } else if turn.hasWork {
+                WorkSummaryRow(turn: turn, duration: duration, settle: settle) { showWork = true }
+            } else if settle {
+                LivingMark(size: 18, mode: .idle, birth: false, color: Palette.muted, glow: false, settle: true)
             }
             if let note { Text(note).font(.footnote).foregroundStyle(Palette.muted).italic() }
             if let approval { ApprovalCard(approval: approval, onAnswer: { onApprove?($0) }, onAlways: onAlways) }
-            let steered = streaming ? steering : (turn.steering ?? [])
-            if !steered.isEmpty { SteeringList(items: steered) }
+            if streaming, !steering.isEmpty { SteeringList(items: steering) }
 
-            if let f = turn.failure, f.kind == "credits", !streaming {
-                CreditsCard(failure: f, onRetry: last ? onRetry : nil)
-            } else if let q = turn.question, !streaming {
-                if hasIntro(q) { MarkdownView(text: turn.content).textSelection(.enabled) }
-                QuestionCard(question: q, disabled: !last, onAnswer: { onSend?($0) }, onPickModel: { m, s in onPickModel?(m, s) })
-            } else if !turn.content.isEmpty {
-                MarkdownView(text: turn.content + (streaming ? " ▍" : ""))
-                    .textSelection(.enabled)
-            } else if streaming && approval == nil {
-                TypingDots()
+            Group {
+                if let f = turn.failure, f.kind == "credits", !streaming {
+                    CreditsCard(failure: f, onRetry: last ? onRetry : nil)
+                } else if let q = turn.question, !streaming {
+                    if hasIntro(q) { answerText }
+                    QuestionCard(question: q, disabled: !last, onAnswer: { onSend?($0) }, onPickModel: { m, s in onPickModel?(m, s) })
+                } else if !turn.content.isEmpty {
+                    answerText
+                } else if streaming && approval == nil {
+                    TypingDots()
+                }
             }
             if !streaming, last, let r = turn.stopReason { StopCard(reason: r, disabled: false) { onSend?($0) } }
 
-            if let files = turn.files, !files.isEmpty { FileCards(files: files) }
+            if let files = turn.files, !files.isEmpty { FileCards(files: files, streaming: streaming) { preview = $0 } }
 
-            if !streaming { actions }
+            // Copy, rate and retry sit under the newest answer; older ones have them on long-press.
+            if !streaming, last { actions }
             if feedback == .open { feedbackBox }
             if feedback == .saved {
                 Label("Saved as an eval case. Evolve uses it to measure future changes.", systemImage: "checkmark.seal.fill")
@@ -490,6 +609,48 @@ struct AssistantTurnView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { rating = turn.rating }
+        // A file named in the answer is a link: open it here rather than in Safari.
+        .environment(\.openURL, OpenURLAction { url in
+            guard let path = FileLink.path(url) else { return .systemAction }
+            if let f = turn.files?.first(where: { $0.path == path }) { Haptic.tap(); preview = f }
+            return .handled
+        })
+        .sheet(item: $preview) { f in FilePreviewSheet(file: f) }
+        .sheet(isPresented: $showWork) { WorkSheet(turn: turn, streaming: streaming, duration: duration).presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: turn.content).presentationDetents([.large]) }
+    }
+
+    /// The answer itself. Long-press for copy, select, share, rating and retry.
+    private var answerText: some View {
+        MarkdownView(text: turn.content + (streaming ? " ▍" : ""), files: streaming ? [] : turn.files ?? [], streaming: streaming)
+            .contentShape(Rectangle())
+            .contextMenu { if !streaming { menu } }
+    }
+
+    @ViewBuilder private var menu: some View {
+        Button { copy() } label: { Label("Copy", systemImage: "doc.on.doc") }
+        Button { selecting = true } label: { Label("Select text", systemImage: "selection.pin.in.out") }
+        ShareLink(item: turn.content) { Label("Share", systemImage: "square.and.arrow.up") }
+        Divider()
+        Button { rate("up") } label: { Label(rating == "up" ? "Rated good" : "Good answer", systemImage: rating == "up" ? "hand.thumbsup.fill" : "hand.thumbsup") }
+        Button { rate("down") } label: { Label(rating == "down" ? "Rated bad" : "Bad answer", systemImage: rating == "down" ? "hand.thumbsdown.fill" : "hand.thumbsdown") }
+        if turn.runId != nil, turn.local != true {
+            Button { withAnimation { feedback = .open } } label: { Label("Turn into eval", systemImage: "flask") }
+        }
+        if last, turn.failure == nil, let onRetry {
+            Button { onRetry() } label: { Label("Send again", systemImage: "arrow.counterclockwise") }
+        }
+        if let m = turn.model {
+            Divider()
+            Text([Fmt.model(m), duration.map { Fmt.duration($0) }].compactMap { $0 }.joined(separator: " · "))
+        }
+    }
+
+    private func copy() {
+        UIPasteboard.general.string = turn.content
+        Haptic.success()
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
     }
 
     /// The answer has text besides the question itself (an explanation above it).
@@ -500,15 +661,13 @@ struct AssistantTurnView: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
+            iconButton(copied ? "checkmark" : "doc.on.doc", active: copied) { copy() }
+                .accessibilityLabel("Copy")
             iconButton(rating == "up" ? "hand.thumbsup.fill" : "hand.thumbsup", active: rating == "up") { rate("up") }
+                .accessibilityLabel("Good answer")
             iconButton(rating == "down" ? "hand.thumbsdown.fill" : "hand.thumbsdown", active: rating == "down") { rate("down") }
-            iconButton(copied ? "checkmark" : "doc.on.doc", active: copied) {
-                UIPasteboard.general.string = turn.content
-                Haptic.success()
-                copied = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
-            }
+                .accessibilityLabel("Bad answer")
             if turn.runId != nil, rating != nil, feedback == .none, turn.local != true {
                 iconButton("flask", active: false) { feedback = .open }
             }
@@ -523,7 +682,7 @@ struct AssistantTurnView: View {
             Spacer()
             HStack(spacing: 6) {
                 if let m = turn.model { Text(Fmt.model(m)).lineLimit(1) }
-                if let duration, turn.toolCalls?.isEmpty ?? true {
+                if let duration, !turn.hasWork {
                     Text("·")
                     Label(Fmt.duration(duration), systemImage: "timer").labelStyle(.titleAndIcon)
                 }
@@ -531,13 +690,14 @@ struct AssistantTurnView: View {
             .font(.caption2.weight(.medium))
             .foregroundStyle(Palette.faint)
         }
+        .padding(.leading, -9)
     }
 
     private func iconButton(_ icon: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.subheadline)
-                .foregroundStyle(active ? Palette.text : Palette.muted)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(active ? Palette.text : Palette.faint)
                 .frame(width: 34, height: 34)
                 .contentTransition(.symbolEffect(.replace))
         }
@@ -576,97 +736,6 @@ struct AssistantTurnView: View {
             Haptic.success()
             withAnimation { feedback = .saved }
         }
-    }
-}
-
-/// All of a turn's tool calls behind one collapsible summary, e.g.
-/// "Used 3 tools · list_files, read_file · 21 ms in tools · 4.2 s total".
-struct ToolChain: View {
-    var calls: [ToolCallView]
-    var streaming: Bool
-    var duration: TimeInterval?
-    var startedAt: Date?
-    @State private var open = CommandLine.arguments.contains("-syphOpenTools")
-
-    private var running: ToolCallView? { calls.last { $0.ok == nil } }
-    private var failed: Int { calls.filter { $0.ok == false }.count }
-    private var toolMs: Double { calls.compactMap(\.ms).reduce(0, +) }
-    private var names: String {
-        var seen: [String] = []
-        for c in calls where !seen.contains(c.name) { seen.append(c.name) }
-        return seen.prefix(3).joined(separator: ", ") + (seen.count > 3 ? " +\(seen.count - 3)" : "")
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                Haptic.tap()
-                withAnimation(.snappy(duration: 0.28)) { open.toggle() }
-            } label: {
-                HStack(spacing: 12) {
-                    ZStack {
-                        Circle().fill(Palette.surface3)
-                        if running != nil { ProgressView().controlSize(.mini) }
-                        else { Image(systemName: failed > 0 ? "exclamationmark" : "checkmark").font(.caption.weight(.bold)).foregroundStyle(failed > 0 ? Palette.warn : Palette.ok) }
-                    }
-                    .frame(width: 28, height: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
-                        Text(summary).font(.caption).foregroundStyle(Palette.muted).lineLimit(1).monospacedDigit()
-                    }
-                    Spacer(minLength: 4)
-                    elapsedLabel
-                    Image(systemName: "chevron.down")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(Palette.faint)
-                        .rotationEffect(.degrees(open ? 180 : 0))
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(title). \(open ? "Hide" : "Show") tool calls")
-
-            if open {
-                VStack(spacing: 0) {
-                    ForEach(Array(calls.enumerated()), id: \.element.id) { i, c in
-                        ToolCallRow(call: c, step: i + 1, last: i == calls.count - 1)
-                    }
-                }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .background(Palette.surface2.opacity(0.75), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.stroke))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    private var title: String {
-        if let r = running { return "Running \(r.name)…" }
-        let n = calls.count
-        return "Used \(n) tool\(n == 1 ? "" : "s")" + (failed > 0 ? " · \(failed) failed" : "")
-    }
-
-    /// "list_files, read_file · 21 ms in tools".
-    private var summary: String {
-        toolMs > 0 ? "\(names) · \(Fmt.duration(toolMs / 1000)) in tools" : names
-    }
-
-    /// Total time for the request, ticking while it runs.
-    @ViewBuilder private var elapsedLabel: some View {
-        Group {
-            if streaming, let startedAt {
-                TimelineView(.periodic(from: .now, by: 0.1)) { tl in Text(Fmt.duration(tl.date.timeIntervalSince(startedAt))) }
-            } else if let duration {
-                Text(Fmt.duration(duration))
-            }
-        }
-        .font(.footnote.weight(.semibold).monospacedDigit())
-        .foregroundStyle(Palette.text)
-        .fixedSize()
     }
 }
 

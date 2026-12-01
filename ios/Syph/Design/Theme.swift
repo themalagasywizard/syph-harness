@@ -25,8 +25,9 @@ enum Palette {
     static let surface3 = Color.dynamic("#262624", "#DEDCD5")
     static let stroke = Color.dynamic("#2A2A28", "#E0DED7")
     static let text = Color.dynamic("#ECEBE6", "#191917")
-    static let muted = Color.dynamic("#98978F", "#6B6A63")
-    static let faint = Color.dynamic("#5C5B56", "#A3A198")
+    static let muted = Color.dynamic("#98978F", "#5E5D57")
+    // At least 4.5:1 on the background in both themes, so small print stays readable.
+    static let faint = Color.dynamic("#84837C", "#706F68")
     static let accent = Color.dynamic("#A9B8CC", "#3F5573")
     /// Kept for older call sites; the desktop has a single accent.
     static let accent2 = accent

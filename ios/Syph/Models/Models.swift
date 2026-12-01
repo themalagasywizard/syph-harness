@@ -211,6 +211,8 @@ struct FileRef: Codable, Hashable, Sendable, Identifiable {
     var size: Double
     var rel: String?
     var exists: Bool?
+    /// A result of the run: shown in the answer. The rest sit behind "more files". Nil on older answers.
+    var final: Bool? = nil
     var id: String { path }
 }
 
