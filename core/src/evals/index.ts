@@ -42,6 +42,11 @@ export interface CaseOutput {
   toolsCalled: string[];
   workspace: string;
   costUsd: number;
+  promptTokens: number;
+  completionTokens: number;
+  cachedTokens: number;
+  runId: string;
+  stopReason?: string;
 }
 
 /** Run one case once. The workspace is a fresh temp folder seeded with the case's files. */
@@ -92,14 +97,15 @@ export async function runCaseOnce(home: Home, model: string, c: EvalCase, extraT
       ),
       ctx,
       category: "evolve",
-      maxSteps: 8,
+      maxSteps: c.maxSteps ?? 8,
       emit: (e) => trace.event(e),
     });
     trace.finish({ status: "ok", output: result.content, ...result.usage });
-    return { answer: result.content, toolsCalled: result.toolsCalled, workspace, costUsd: result.usage.costUsd };
+    const u = result.usage;
+    return { answer: result.content, toolsCalled: result.toolsCalled, workspace, costUsd: u.costUsd, promptTokens: u.promptTokens, completionTokens: u.completionTokens, cachedTokens: u.cachedTokens ?? 0, runId: trace.runId, stopReason: result.stopReason };
   } catch (e) {
     trace.finish({ status: "error", output: String(e), promptTokens: 0, completionTokens: 0, costUsd: 0 });
-    return { answer: `[error] ${(e as Error).message}`, toolsCalled: [], workspace, costUsd: 0 };
+    return { answer: `[error] ${(e as Error).message}`, toolsCalled: [], workspace, costUsd: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, runId: trace.runId, stopReason: "error" };
   }
 }
 

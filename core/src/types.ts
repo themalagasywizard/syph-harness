@@ -39,7 +39,7 @@ export interface UserQuestion {
 }
 
 /** Why a run ended. "done": the model finished. The rest mean the work may be unfinished. */
-export type StopReason = "done" | "budget" | "repeated_error" | "question" | "checks_failed";
+export type StopReason = "done" | "budget" | "repeated_error" | "question" | "checks_failed" | "paused";
 
 /** Events streamed out of a run. The UI, traces and evals all consume the same stream. */
 export type AgentEvent =
@@ -200,6 +200,12 @@ export interface SyphConfig {
     maxUsdPerLongRun?: number;
     /** Failed tool calls in one run that make the harness review the run and propose a fix in Evolve (0: off). */
     reviewAfterErrors?: number;
+    /** Most tokens a run re-sends each step, whatever the model's window (default 128000; 0: 60% of the window). */
+    contextBudget?: number;
+    /** Tool results longer than this many characters are saved to a file and only a preview is kept in context (default 12000; 0: off). */
+    spillChars?: number;
+    /** When a provider's usage window runs out mid-task, continue the chat by itself once it resets (default on). */
+    autoResume?: boolean;
     /** Spend cap for one run, in USD (0: none). When hit, the run pauses and the user can Continue. */
     maxUsdPerRun?: number;
     /** Time cap for one run, in minutes (0: none). */
@@ -304,6 +310,10 @@ export interface ChatRecord {
   pendingNotes?: string[];
   /** For a coordinator: when it was woken by threads lately (loop guard). */
   wakes?: string[];
+  /** A run paused when the provider's usage window ran out: when to continue it. */
+  resumeAt?: string;
+  /** Automatic resumes since the user last wrote (capped, so a window that never resets can't loop). */
+  resumeAttempts?: number;
 }
 
 export interface Turn {
@@ -341,6 +351,8 @@ export interface Turn {
   usage?: Usage;
   /** The run failed for a reason the chat explains with its own card instead of a raw error. */
   failure?: TurnFailure;
+  /** A paused run (stopReason "paused"): when Syph will continue it by itself, if it knows. */
+  resumeAt?: string;
   createdAt: string;
 }
 
@@ -455,6 +467,8 @@ export interface EvalCase {
   source?: { runId?: string; chatId?: string; rating?: "up" | "down" };
   /** Run the case as a project coordinator (with the thread tools). */
   coordinator?: boolean;
+  /** Step budget for this case (default 8). Long-task cases such as the cost evals need more. */
+  maxSteps?: number;
   createdAt: string;
 }
 

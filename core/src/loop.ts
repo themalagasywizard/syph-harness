@@ -1,8 +1,9 @@
 // The agent loop: call the model, run the tools it asks for, feed results back, repeat.
 // Deliberately small. Everything clever lives in context, tools and strategies. The loop owns
 // the exits, though: a budget, a stop on repeated errors, and room for the user to steer.
-import { historyTokens, shrinkToolResults } from "./context.ts";
+import { contextBudget, dropOldReasoning, historyTokens, shrinkToolResults } from "./context.ts";
 import type { Home } from "./home.ts";
+import { CreditsError, providerName } from "./providers/client.ts";
 import { BudgetError, complete, type BudgetCategory } from "./providers/llm.ts";
 import { getProfile } from "./providers/models.ts";
 import type { ToolRegistry } from "./tools/registry.ts";
@@ -84,10 +85,13 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
       : { steps: run.maxSteps ?? a.shortSteps ?? 30, usd: run.budget?.usd ?? a.maxUsdPerRun ?? 0, ms: (run.budget?.minutes ?? a.maxMinutes ?? 0) * 60_000 };
   };
   const window = getProfile(run.home, run.model).contextWindow;
+  // What each step may re-send. Bounded well below a 1M window: every step pays for all of it.
+  const budget = contextBudget(run.home, run.model);
   const specs = () => (run.tools && run.ctx ? run.tools.specs(run.ctx) : undefined);
   const started = Date.now();
   let emptyRetries = 0;
-  let lastPrompt = 0;
+  // Tokens the provider counts beyond our estimate of the messages (tool specs, wire overhead).
+  let overhead = 0;
   let stopReason: StopReason = "done";
   let question: AgentResult["question"];
   // A tool (ask_user) can end the turn once this step's tools have run.
@@ -140,14 +144,19 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
     const lastStep = !!finalNudge;
     if (lastStep && messages.at(-1)?.content !== finalNudge) messages.push({ role: "user", content: finalNudge });
 
-    // Keep the context lean inside a long turn: old tool output becomes a short stub.
-    const used = Math.max(lastPrompt, historyTokens(messages));
-    if (used > window * 0.6) {
+    // Old thinking is never needed again: only the latest steps' thinking goes back to the model.
+    messages = dropOldReasoning(messages, 2);
+
+    // Keep the context inside the budget: old tool output becomes a short stub, and past that the
+    // older middle of the run becomes a summary. Trimmed to well under the budget so it happens
+    // rarely, and the cached prefix stays stable between trims.
+    const used = () => historyTokens(messages) + overhead;
+    if (used() > budget) {
       messages = shrinkToolResults(messages, 6, 1200);
-      if (historyTokens(messages) > window * 0.8) messages = shrinkToolResults(messages, 2, 300);
-      // Hours-long runs outgrow even stubs: fold the older middle of the run into a summary.
-      // The contract and progress live in the system prompt and the progress file, so they survive.
-      if (historyTokens(messages) > window * 0.7) messages = await foldMiddle(run, messages, start, usage);
+      if (used() > budget * 0.75) messages = shrinkToolResults(messages, 2, 300);
+      // Hours-long runs outgrow even stubs. The contract and progress live in the system prompt and
+      // the progress file, so they survive the fold.
+      if (used() > budget * 0.6) messages = await foldMiddle(run, messages, start, usage);
       emit({ type: "note", text: "Trimmed older tool output to keep the context small." });
     }
 
@@ -163,6 +172,15 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
         onToken: (t) => emit({ type: "token", text: t }),
       });
     } catch (e) {
+      // The provider's usage window (or balance) ran out mid-run: pause with everything kept, so the
+      // run picks up where it stopped instead of starting again from a summary.
+      if (e instanceof CreditsError && step > 1) {
+        stopReason = "paused";
+        const text = `Paused: the ${providerName(e.provider)} usage limit ran out in the middle of this task. Everything done so far is kept, and the work continues from this point when the limit resets (or when you press Continue).`;
+        messages.push({ role: "assistant", content: text });
+        emit({ type: "token", text });
+        return result(text);
+      }
       // The daily budget ran out mid-run: end with a status, not an error, so the work can resume.
       if (!(e instanceof BudgetError) || step === 1) throw e;
       stopReason = "budget";
@@ -172,7 +190,7 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
       return result(text);
     }
     addUsage(usage, res);
-    lastPrompt = res.promptTokens;
+    if (res.promptTokens > 0) overhead = Math.max(0, res.promptTokens - historyTokens(messages));
     emit({ type: "step", step, usage: { promptTokens: res.promptTokens, completionTokens: res.completionTokens, costUsd: res.costUsd } });
     emit({ type: "status", step, contextTokens: res.promptTokens || historyTokens(messages), contextWindow: window, usage: { ...usage }, cachedTokens: res.cachedTokens ?? 0 });
 

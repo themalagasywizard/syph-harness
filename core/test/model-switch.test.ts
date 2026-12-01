@@ -81,7 +81,7 @@ test("fitting a long chat into a smaller window never fails the run", async () =
   const long: ChatMessage[] = Array.from({ length: 40 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `message ${i} ${"x".repeat(2000)}` }) as ChatMessage);
   let started = false;
   let asked = 0;
-  const out = await compactHistory(long, 8000, async (t) => {
+  const out = await compactHistory(long, 4800, async (t) => {
     asked = t.length;
     throw new Error("context too long");
   }, () => (started = true));

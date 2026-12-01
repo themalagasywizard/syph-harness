@@ -56,6 +56,7 @@ export const verify: Strategy = {
   description: "Run, self-check against the request, and revise once if the check finds problems. Helps smaller models follow instructions.",
   run: async (input) => {
     const first = await runAgent(input);
+    if (first.stopReason === "paused") return first; // nothing to check yet, and the provider is out
     const { c, usage } = await critique(input, first.content, toolLog(first));
     addUsage(first.usage, usage);
     if (c.ok || !c.issues.length) return first;
@@ -99,7 +100,7 @@ export const cascade: Strategy = {
   run: async (input) => {
     const profile = getProfile(input.home, input.model);
     const first = await runAgent(input);
-    if (!profile.escalateTo) return first;
+    if (!profile.escalateTo || first.stopReason === "paused") return first;
     const { c, usage } = await critique(input, first.content, toolLog(first));
     addUsage(first.usage, usage);
     if (c.ok && c.confidence >= 0.5) return first;

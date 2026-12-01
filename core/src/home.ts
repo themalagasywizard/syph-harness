@@ -15,6 +15,7 @@ export const DEFAULTS_DIR = process.env.SYPH_DEFAULTS_DIR ?? resolve(dirname(fil
  */
 const ADDED_DEFAULTS: Record<number, string[]> = {
   2: ["skills/research-report-pdf", "skills/research-report-kit"],
+  3: ["evals/cost"],
 };
 const HOME_VERSION = Math.max(1, ...Object.keys(ADDED_DEFAULTS).map(Number));
 

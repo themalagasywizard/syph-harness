@@ -77,15 +77,46 @@ export function shrinkToolResults(messages: ChatMessage[], keepLast: number, kee
   return messages.map((m, i) => (old.has(i) && m.content ? { ...m, content: elideToolResult(m.content, keep) } : m));
 }
 
+/**
+ * Drop the model's thinking from all but the last `keepLast` assistant messages. MiniMax needs the
+ * thinking of the tool calls it is in the middle of, not of every step since the request: re-sending
+ * it all is often a third of a long run's prompt. Pure: returns a new list.
+ */
+export function dropOldReasoning(messages: ChatMessage[], keepLast = 2): ChatMessage[] {
+  const idx = messages.flatMap((m, i) => (m.role === "assistant" && m.reasoning_content ? [i] : []));
+  if (idx.length <= keepLast) return messages;
+  const old = new Set(idx.slice(0, idx.length - keepLast));
+  return messages.map((m, i) => {
+    if (!old.has(i)) return m;
+    const { reasoning_content: _r, ...rest } = m;
+    return rest;
+  });
+}
+
+/** What a long run keeps re-sending is bounded by this, not by the model's window (unless the window is smaller). */
+export const DEFAULT_CONTEXT_BUDGET = 128_000;
+
+/**
+ * The most context a run should re-send each step. A 1M-token window is a ceiling, not a target:
+ * every step pays for everything in it. config agent.contextBudget sets the cap (0: the old 60% of the window).
+ */
+export function contextBudget(home: Home, model: string): number {
+  const window = getProfile(home, model).contextWindow;
+  const cap = home.config().agent?.contextBudget ?? DEFAULT_CONTEXT_BUDGET;
+  return Math.max(4000, Math.floor(cap > 0 ? Math.min(window * 0.6, cap) : window * 0.6));
+}
+
 /** Token estimate of a message list. */
 export const historyTokens = (ms: ChatMessage[]) => ms.reduce((n, m) => n + estimateTokens((m.content ?? "") + JSON.stringify(m.tool_calls ?? "")), 0);
 
 /**
- * Keep the history inside the model's window. Older turns are replaced by a summary produced
- * by `summarise`, never silently dropped. Tool-call/result pairs are kept together.
+ * Keep the history inside `budget` tokens (see contextBudget). Older turns are replaced by a summary
+ * produced by `summarise`, never silently dropped. Tool-call/result pairs are kept together.
  */
-export async function compactHistory(history: ChatMessage[], window: number, summarise: (text: string) => Promise<string>, onStart?: () => void): Promise<ChatMessage[]> {
-  const limit = Math.floor(window * 0.6);
+export async function compactHistory(history: ChatMessage[], budget: number, summarise: (text: string) => Promise<string>, onStart?: () => void): Promise<ChatMessage[]> {
+  // Kept in the old units (a "window" of which 60% may be used) so the cut and summary sizes stay proportional.
+  const window = budget / 0.6;
+  const limit = Math.floor(budget);
   if (historyTokens(history) <= limit) return history;
   onStart?.();
   // Find a cut point on a user message, keeping roughly the last third of the window.

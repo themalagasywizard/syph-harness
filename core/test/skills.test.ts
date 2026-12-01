@@ -147,7 +147,7 @@ test("the research report skills ship with Syph, look distinct, and read_skill p
 
 test("an existing home gets the default skills added since it was made, once", () => {
   const home = tempHome();
-  assert.equal(home.read(".syph-version")?.trim(), "2");
+  assert.equal(home.read(".syph-version")?.trim(), "3");
   // A home made before the research skills.
   rmSync(home.path("skills/research-report-pdf"), { recursive: true });
   rmSync(home.path("skills/research-report-kit"), { recursive: true });
@@ -157,7 +157,7 @@ test("an existing home gets the default skills added since it was made, once", (
   assert.ok(home.exists("skills/research-report-pdf/SKILL.md"));
   assert.ok(home.exists("skills/research-report-kit/kit/content/00-front.html"));
   assert.ok(!home.exists("skills/summarise/SKILL.md"), "older defaults the user deleted stay deleted");
-  assert.equal(home.read(".syph-version")?.trim(), "2");
+  assert.equal(home.read(".syph-version")?.trim(), "3");
   // Deleting a new one afterwards sticks too.
   rmSync(home.path("skills/research-report-kit"), { recursive: true });
   home.init();

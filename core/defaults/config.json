@@ -19,5 +19,5 @@
   "evolve": { "samplesPerCase": 2, "maxAttempts": 3, "heldOutFraction": 0.2 },
   "killSwitch": false,
   "mcpServers": [],
-  "agent": { "shortSteps": 30, "maxUsdPerRun": 0.5, "maxMinutes": 30, "longSteps": 0, "longMinutes": 0, "maxUsdPerLongRun": 0, "reviewAfterErrors": 4, "gitCheckpoints": true, "lazyTools": true, "maxThreads": 3, "coordinatorWakesPerHour": 6, "threadBriefs": true }
+  "agent": { "shortSteps": 30, "maxUsdPerRun": 0.5, "maxMinutes": 30, "longSteps": 0, "longMinutes": 0, "maxUsdPerLongRun": 0, "reviewAfterErrors": 4, "gitCheckpoints": true, "lazyTools": true, "maxThreads": 3, "coordinatorWakesPerHour": 6, "threadBriefs": true, "contextBudget": 128000, "spillChars": 12000, "autoResume": true }
 }

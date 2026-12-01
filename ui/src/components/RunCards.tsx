@@ -246,6 +246,7 @@ const STOP_COPY: Partial<Record<StopReason, { title: string; text: string; actio
   budget: { title: "Paused at the run budget", text: "Progress is saved. Continue to pick up where it stopped.", action: "Continue", message: "Continue from where you stopped. Check the progress notes first." },
   repeated_error: { title: "Stopped: the same error came back", text: "Another identical attempt wouldn't help. Answer what it needs, or let it try a different way.", action: "Try a different approach", message: "Try a different approach to the error you hit. Don't repeat the same fix." },
   checks_failed: { title: "Checks still failing", text: "Syph tried to fix them and stopped. See the contract above for the output.", action: "Keep fixing", message: "The done-when checks are still failing. Keep fixing the cause." },
+  paused: { title: "Paused: the usage limit ran out", text: "Everything done so far is kept. Continue once the limit resets.", action: "Continue", message: "Continue the task from where you stopped: check the plan and the progress notes first, and don't redo finished work." },
 };
 
 const BILLING: Record<string, { name: string; href: string }> = {
@@ -302,13 +303,15 @@ export function CreditsCard({ failure, onRetry, disabled }: { failure: NonNullab
 }
 
 /** When a run ends early, say why and offer the one obvious next step. */
-export function StopCard({ reason, onContinue, disabled }: { reason?: StopReason; onContinue: (message: string) => void; disabled?: boolean }) {
+export function StopCard({ reason, resumeAt, onContinue, disabled }: { reason?: StopReason; resumeAt?: string; onContinue: (message: string) => void; disabled?: boolean }) {
   const copy = reason ? STOP_COPY[reason] : undefined;
   if (!copy) return null;
+  const at = reason === "paused" && resumeAt && Date.parse(resumeAt) > Date.now() ? new Date(resumeAt) : null;
+  const text = at ? `Everything done so far is kept. Syph continues by itself at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${at.toDateString() !== new Date().toDateString() ? ` on ${at.toLocaleDateString()}` : ""}, when the limit resets.` : copy.text;
   return (
     <div className={`stop-card ${reason}`}>
-      {reason === "budget" ? <PauseCircle size={17} /> : <AlertTriangle size={17} />}
-      <div className="sc-text"><b>{copy.title}</b><span className="hint">{copy.text}</span></div>
+      {reason === "budget" || reason === "paused" ? <PauseCircle size={17} /> : <AlertTriangle size={17} />}
+      <div className="sc-text"><b>{copy.title}</b><span className="hint">{text}</span></div>
       <button className="btn primary sm" disabled={disabled} onClick={() => onContinue(copy.message)}><Play size={13} /> {copy.action}</button>
     </div>
   );

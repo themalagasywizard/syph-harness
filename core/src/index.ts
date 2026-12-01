@@ -12,6 +12,8 @@ export { CHATGPT_MODELS, CHATGPT_DEFAULT, chatGptStatus, startChatGptLogin, comp
 export { listModels, getProfile, saveProfile, resolveModel, MINIMAX_MODELS, MINIMAX_DEFAULT, GEMINI_MODELS, GEMINI_DEFAULT, geminiPricing } from "./providers/models.ts";
 export { listStrategies, registerStrategy } from "./strategies/index.ts";
 export { listCases, runSuite, isHeldOut, caseFromRun } from "./evals/index.ts";
+export { runCostEval, costHistory, formatCostEval, traceCosts, formatTraceCost, summarizeTrace, listCostCases, type CostEvalSummary, type TraceCost } from "./evals/cost.ts";
+export { contextBudget, dropOldReasoning } from "./context.ts";
 export { evolveOnce, gate } from "./evolve/engine.ts";
 export { createProposal, listProposals, getProposal } from "./evolve/proposals.ts";
 export { listSkills, listAllSkills, findSkill, skillInfos, auditSkills, skillProposal, skillFile, serializeSkill, parseSkill, skillSimilarity, SKILL_NAME, type SkillInfo, type SkillAudit, type SkillAction } from "./skills.ts";

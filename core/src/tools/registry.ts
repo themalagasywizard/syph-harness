@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ToolSpec } from "../providers/llm.ts";
+import { DEFAULT_SPILL_CHARS, NO_SPILL, spillToolResult } from "../spill.ts";
 import { truncate } from "../util.ts";
 import type { Permission, Tool, ToolContext } from "./types.ts";
 
@@ -83,9 +84,12 @@ export class ToolRegistry {
     }
     if (reason && !(await ctx.approve(name, args, reason))) return { ok: false, result: "The user declined this action. Do not retry it; continue without it or ask what they prefer.", args };
     try {
-      const result = truncate(String(await tool.run(args, ctx)), 40_000);
+      const raw = String(await tool.run(args, ctx));
       // Loud failure: a tool that reports an error is a failed call, so the loop and the UI see it.
-      return { ok: !/^Error\b/.test(result), result, args };
+      const ok = !/^Error\b/.test(raw);
+      const limit = ctx.home.config().agent?.spillChars ?? DEFAULT_SPILL_CHARS;
+      const spilled = limit > 0 && raw.length > limit && !NO_SPILL.has(name) && ctx.workspace ? spillToolResult(ctx.workspace, ctx.runId, name, raw) : null;
+      return { ok, result: spilled ?? truncate(raw, 40_000), args };
     } catch (e) {
       return { ok: false, result: `Error: ${(e as Error).message}`, args };
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env -S npx tsx
-// syph serve | chat "<message>" | eval [model] | evolve [model] | export | home
-import { Harness, store } from "@syph/core";
+// syph serve | chat "<message>" | eval [model] | evolve [model] | cost [model] | trace-cost <trace|folder|runId> | export | home
+import { costHistory, formatCostEval, formatTraceCost, Harness, runCostEval, store, traceCosts } from "@syph/core";
 import { createApp } from "./server.ts";
 import { loadAppEnv } from "./env.ts";
 
@@ -72,6 +72,27 @@ async function main() {
       });
       break;
     }
+    case "cost": {
+      // Cost per verified task on the report cases in evals/cost. Spends real tokens.
+      const caseIds: string[] = [];
+      for (let c = flag("case"); c !== undefined; c = flag("case")) caseIds.push(c);
+      const samples = Number(flag("samples") ?? 1);
+      const model = args[0] ?? h.home.config().defaults.chatModel;
+      const previous = costHistory(h.home).filter((r) => r.model === model).at(-1);
+      console.log(`Running the cost eval on ${model}…`);
+      const s = await runCostEval(h.home, model, { samples, caseIds, onRun: (r) => console.log(`  ${r.verified ? "PASS" : "FAIL"} ${r.caseId} (${r.promptTokens} prompt tokens)`) });
+      console.log(`\n${formatCostEval(s, previous)}`);
+      break;
+    }
+    case "trace-cost": {
+      // Where a run's tokens went. Give trace files, a traces folder, run ids, or "latest".
+      const budget = Number(flag("budget") ?? 128_000);
+      const top = Number(flag("top") ?? 10);
+      const costs = traceCosts(h.home, args.length ? args : ["latest"], budget);
+      if (!costs.length) console.log("No traces found.");
+      for (const t of costs.slice(0, top)) console.log(`${formatTraceCost(t)}\n`);
+      break;
+    }
     case "export":
       console.log(h.exportDatasets());
       break;
@@ -79,7 +100,7 @@ async function main() {
       console.log(h.home.root);
       break;
     default:
-      console.log("Usage: syph [serve|chat <text>|eval [model]|evolve [model]|export|home] [--home <dir>] [--port <n>] [--model <ref>] [--folder <path>]");
+      console.log("Usage: syph [serve|chat <text>|eval [model]|evolve [model]|cost [model] [--samples n] [--case id]|trace-cost [trace.jsonl|folder|runId|latest] [--budget tokens] [--top n]|export|home] [--home <dir>] [--port <n>] [--model <ref>] [--folder <path>]");
   }
   await h.close();
 }

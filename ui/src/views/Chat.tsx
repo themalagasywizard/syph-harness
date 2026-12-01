@@ -333,7 +333,7 @@ function AssistantTurn({ turn, chatId, streaming, approval, onApprove, note, sta
         {streaming && turn.content && <span className="caret" />}
         {streaming && <StatusLine status={status} elapsed={elapsed} current={running ? callLabel(running) : undefined} />}
         {!streaming && <RecapLine recap={turn.recap} review={turn.review} />}
-        {!streaming && last && <StopCard reason={turn.stopReason} onContinue={(m) => onSend?.(m)} disabled={busy} />}
+        {!streaming && last && <StopCard reason={turn.stopReason} resumeAt={turn.resumeAt} onContinue={(m) => onSend?.(m)} disabled={busy} />}
         {!streaming && (
           <div className="msg-actions">
             <button className="icon-btn sm" aria-label="Good response" onClick={() => rate("up")} style={rating === "up" ? { color: "var(--text)" } : undefined}><ThumbsUp size={16} fill={rating === "up" ? "currentColor" : "none"} /></button>

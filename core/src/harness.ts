@@ -7,7 +7,7 @@ import { activeRepo, allLinkedRepos, checkpointCommit, cloneAndLink, explainGitE
 import { planPrompt, updatePlanTool } from "./plan.ts";
 import { failedChecksMessage, findToolsTool, longTaskPrompt, longTaskTools, planToProgress, progressKey, progressPrompt, readProgress, runChecks, updateProgress } from "./longtask.ts";
 import { connectorAgentTools, connectorPrompt } from "./connectors/agent-tools.ts";
-import { buildSystemPrompt, compactHistory, elideToolResult } from "./context.ts";
+import { buildSystemPrompt, compactHistory, contextBudget, elideToolResult } from "./context.ts";
 import { caseFromRun, evalHistory, listCases, runSuite } from "./evals/index.ts";
 import { evolveOnce, gate } from "./evolve/engine.ts";
 import { acceptProposal, commitUserChange, createProposal, getProposal, listProposals, rejectProposal, rollbackProposal, save, type ProposalInput } from "./evolve/proposals.ts";
@@ -19,7 +19,9 @@ import { addUsage, emptyUsage, runAgent, STEER_PREFIX } from "./loop.ts";
 import { connectMcp, type McpConnection } from "./mcp.ts";
 import { complete } from "./providers/llm.ts";
 import { CreditsError, providerName } from "./providers/client.ts";
-import { getProfile, learnContextWindow, listModels, saveProfile } from "./providers/models.ts";
+import { getProfile, learnContextWindow, listModels, resolveModel, saveProfile } from "./providers/models.ts";
+import { miniMaxUsage, type UsageMeter } from "./providers/usage.ts";
+import { chatGptLimits } from "./providers/chatgpt.ts";
 import { Scheduler } from "./scheduler.ts";
 import { getStrategy } from "./strategies/index.ts";
 import * as store from "./store.ts";
@@ -117,6 +119,20 @@ The user switched on long-task mode. Before any work: look around as much as you
 /** Tools that change many files the agent didn't write (a clone, a pull, a checkout): not shown as files it made. */
 const QUIET_FILE_TOOLS = new Set(["git", "github_clone"]);
 
+/** What an automatic resume says to the agent. */
+export const RESUME_MESSAGE = "The usage limit has reset. Continue the task from where you stopped: check the plan and the progress notes first, and don't redo finished work.";
+
+/**
+ * The reset time to wait for: the latest reset among the meters that are used up, or, when none
+ * reads as used up (the provider said "limit" but the meter lags), the soonest reset.
+ */
+export function resetOf(meters: UsageMeter[], now = Date.now()): number | undefined {
+  const timed = meters.filter((m) => m.resetsAt && m.resetsAt > now);
+  if (!timed.length) return undefined;
+  const out = timed.filter((m) => m.total > 0 && m.used >= m.total * 0.98);
+  return out.length ? Math.max(...out.map((m) => m.resetsAt!)) : Math.min(...timed.map((m) => m.resetsAt!));
+}
+
 export class Harness {
   readonly home: Home;
   private extTools: Tool[] = [];
@@ -140,6 +156,8 @@ export class Harness {
   readonly browser: BrowserBridge;
   /** Chats where the user chose "Allow for this chat": their commands run without asking until Syph restarts. */
   private sessionAllowed = new Set<string>();
+  /** Paused runs waiting for the provider's usage window to reset. */
+  private resumeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(home?: Home | string) {
     this.home = home instanceof Home ? home : new Home(home);
@@ -171,6 +189,8 @@ export class Harness {
     if (opts.mcp !== false && this.home.config().mcpServers.length) this.mcp = await connectMcp(this.home.config().mcpServers);
     this.threads.recover();
     if (opts.scheduler) {
+      // Runs that paused on a usage limit before Syph was closed continue when it resets.
+      for (const c of store.listChats(this.home)) if (c.resumeAt) this.armResume(c.id, Date.parse(c.resumeAt));
       this.scheduler = new Scheduler(this.home, (t) => this.runTask(t.id).then(() => undefined));
       this.scheduler.start();
     }
@@ -179,6 +199,8 @@ export class Harness {
 
   async close() {
     this.scheduler?.stop();
+    for (const t of this.resumeTimers.values()) clearTimeout(t);
+    this.resumeTimers.clear();
     this.terminal.stopAll();
     await Promise.all(this.mcp.map((m) => m.close()));
   }
@@ -578,7 +600,7 @@ export class Harness {
     return saveAttachment(store.workspaceFor(this.home, chat.projectId), name, Buffer.from(base64, "base64"));
   }
 
-  private async runLive(chatId: string, text: string, opts: { model?: string; approve?: ToolContext["approve"]; attachments?: Attachment[]; mode?: "long"; auto?: boolean }) {
+  private async runLive(chatId: string, text: string, opts: { model?: string; approve?: ToolContext["approve"]; attachments?: Attachment[]; mode?: "long"; auto?: boolean; resume?: boolean }) {
     const run: LiveRun = { ac: new AbortController(), inbox: [], events: [], listeners: new Set() };
     this.live.set(chatId, run);
     const record = store.getChat(this.home, chatId);
@@ -599,7 +621,7 @@ export class Harness {
     };
     this.broadcast({ type: "chats" });
     try {
-      ended = await this.chat(chatId, text, { model: opts.model, signal: run.ac.signal, emit, approve: opts.approve, attachments: opts.attachments, mode: opts.mode, auto: opts.auto });
+      ended = await this.chat(chatId, text, { model: opts.model, signal: run.ac.signal, emit, approve: opts.approve, attachments: opts.attachments, mode: opts.mode, auto: opts.auto, resume: opts.resume });
       return ended;
     } finally {
       this.live.delete(chatId);
@@ -720,9 +742,12 @@ export class Harness {
 
   // ---------- Chat ----------
 
-  async chat(chatId: string, text: string, opts: { model?: string; signal?: AbortSignal; emit?: (e: AgentEvent) => void; approve?: ToolContext["approve"]; attachments?: Attachment[]; mode?: "long"; auto?: boolean } = {}): Promise<Turn> {
+  async chat(chatId: string, text: string, opts: { model?: string; signal?: AbortSignal; emit?: (e: AgentEvent) => void; approve?: ToolContext["approve"]; attachments?: Attachment[]; mode?: "long"; auto?: boolean; resume?: boolean } = {}): Promise<Turn> {
     const chat = store.getChat(this.home, chatId);
     if (!chat) throw new Error(`No chat ${chatId}`);
+    // Any new turn replaces a pending automatic resume; a message from the user resets the count.
+    this.cancelResume(chatId);
+    let paused = false;
     // Attachments must be files saved in this chat's workspace (by saveUpload), never arbitrary paths.
     const ws = store.workspaceFor(this.home, chat.projectId);
     const attachments = (opts.attachments ?? []).filter((a) => {
@@ -802,7 +827,7 @@ export class Harness {
       const att = attachmentsForModel(attachments, profile);
       const userMessage: ChatMessage = { role: "user", content: [text, att.text].filter(Boolean).join("\n\n"), ...(att.images.length ? { images: att.images } : {}) };
       let history: ChatMessage[] = [...chat.history, ...notes, userMessage];
-      history = await compactHistory(history, profile.contextWindow, async (t) => {
+      history = await compactHistory(history, contextBudget(this.home, model), async (t) => {
         const r = await complete(this.home, { model, messages: [{ role: "system", content: "Summarise this conversation so it can continue: decisions, facts, open tasks, file paths. Be concise." }, { role: "user", content: t }] });
         addUsage(usage, r);
         return r.content;
@@ -886,10 +911,13 @@ export class Harness {
       // each tool's output (the full text stays in the trace). This is most of a long chat's tokens.
       const kept = result.added
         .filter((m) => m.role === "tool" || (m.role === "assistant" && m.tool_calls?.length) || (m.role === "user" && m.content?.startsWith(STEER_PREFIX)))
-        .map((m) => (m.role === "tool" ? { ...m, content: elideToolResult(m.content ?? "", 1500, ` (full output in run ${trace.runId})`) } : m));
+        .map((m) => (m.role === "tool" ? { ...m, content: elideToolResult(m.content ?? "", 1500, ` (full output in run ${trace.runId})`) } : m))
+        // The next turn never needs this turn's thinking.
+        .map(({ reasoning_content: _r, ...m }) => m);
       chat.history = [...history.map(stripImages), ...kept, { role: "assistant", content: result.content }];
       turn.content = result.content;
       if (result.stopReason !== "done") turn.stopReason = result.stopReason;
+      paused = result.stopReason === "paused";
       if (result.question) turn.question = result.question;
       turn.usage = usage;
       turn.recap = recapOf(turn, result.stopReason);
@@ -912,6 +940,8 @@ export class Harness {
       relay({ type: "run_end", runId: trace.runId, content: result.content, usage, status: "ok", stopReason: result.stopReason, recap: turn.recap, question: turn.question });
     } catch (e) {
       const cancelled = opts.signal?.aborted;
+      // An automatic resume that hit the limit again (it hadn't reset yet): try again later.
+      if (!cancelled && e instanceof CreditsError && opts.resume) paused = true;
       if (!cancelled && e instanceof CreditsError) {
         turn.failure = { kind: "credits", provider: e.provider, ...(e.affordable !== undefined ? { affordable: e.affordable } : {}) };
         turn.content = `Your ${providerName(e.provider)} balance has run out, so Syph couldn't reply. Add credits, then try again.`;
@@ -930,8 +960,66 @@ export class Harness {
     fresh.history = chat.history;
     fresh.title = chat.title;
     fresh.model = model;
+    // A paused run continues by itself when the usage window resets (if the provider says when).
+    const resumeAt = paused ? await this.planResume(fresh, model, !!opts.resume) : undefined;
+    if (resumeAt) {
+      turn.resumeAt = resumeAt;
+      fresh.resumeAt = resumeAt;
+      fresh.resumeAttempts = opts.resume ? (fresh.resumeAttempts ?? 0) + 1 : 0;
+    } else {
+      delete fresh.resumeAt;
+      if (!opts.resume || !paused) fresh.resumeAttempts = 0;
+    }
     store.saveChat(this.home, fresh);
+    if (resumeAt) this.armResume(chatId, Date.parse(resumeAt));
     return turn;
+  }
+
+  // ---------- Pause and resume on a provider's usage window ----------
+
+  /**
+   * When a paused chat should continue: just after the exhausted usage window resets. Undefined when
+   * auto-resume is off, the provider doesn't say when it resets, or the chat has already been
+   * resumed three times without getting anywhere.
+   */
+  private async planResume(chat: ChatRecord, model: string, resuming: boolean): Promise<string | undefined> {
+    if (this.home.config().agent.autoResume === false) return undefined;
+    if (resuming && (chat.resumeAttempts ?? 0) >= 3) return undefined;
+    const at = await this.usageResetAt(model);
+    // A minute of slack: the provider's clock and ours differ, and an early call only fails again.
+    return at ? new Date(at + 60_000).toISOString() : undefined;
+  }
+
+  /** When the provider's exhausted usage window resets (MiniMax plans, ChatGPT), if it says. */
+  async usageResetAt(model: string, now = Date.now()): Promise<number | undefined> {
+    try {
+      const r = resolveModel(model, this.home);
+      let meters: UsageMeter[] = [];
+      if (r.provider === "minimax" && r.apiKey) meters = (await miniMaxUsage(this.home, { key: r.apiKey, baseUrl: r.baseUrl, model: r.model })).meters;
+      else if (r.provider === "chatgpt") meters = chatGptLimits(this.home)?.meters ?? [];
+      return resetOf(meters, now);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private armResume(chatId: string, at: number) {
+    if (!Number.isFinite(at)) return;
+    clearTimeout(this.resumeTimers.get(chatId));
+    const delay = Math.min(Math.max(at - Date.now(), 5_000), 2 ** 31 - 1);
+    const timer = setTimeout(() => {
+      this.resumeTimers.delete(chatId);
+      const chat = store.getChat(this.home, chatId);
+      if (!chat?.resumeAt || this.live.has(chatId)) return;
+      this.runLive(chatId, RESUME_MESSAGE, { model: chat.model, auto: true, resume: true }).catch(() => {});
+    }, delay);
+    timer.unref?.();
+    this.resumeTimers.set(chatId, timer);
+  }
+
+  private cancelResume(chatId: string) {
+    clearTimeout(this.resumeTimers.get(chatId));
+    this.resumeTimers.delete(chatId);
   }
 
   /** Rate an answer. Up: it becomes a few-shot example. Either way it is recorded for evals. */

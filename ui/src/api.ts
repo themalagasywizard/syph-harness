@@ -30,6 +30,8 @@ export interface Turn {
   plan?: PlanStep[];
   durationMs?: number;
   stopReason?: StopReason;
+  /** A paused run: when Syph continues it by itself. */
+  resumeAt?: string;
   question?: UserQuestion;
   checks?: CheckResult[];
   recap?: Recap;
@@ -53,7 +55,7 @@ export interface Usage {
   cachedTokens?: number;
 }
 
-export type StopReason = "done" | "budget" | "repeated_error" | "question" | "checks_failed";
+export type StopReason = "done" | "budget" | "repeated_error" | "question" | "checks_failed" | "paused";
 
 export interface Contract {
   goal: string;

@@ -95,6 +95,7 @@ export function stateAfterRun(home: Home, chat: ChatRecord, turn: Turn | undefin
   if (contract?.draft) return { state: "blocked", needs: "Approve the contract in the thread to start the work." };
   if (turn.stopReason === "question") return { state: "blocked", needs: turn.question?.question ?? "It asked you a question." };
   if (turn.stopReason === "budget") return { state: "blocked", needs: "It reached its budget. Open it and press Continue." };
+  if (turn.stopReason === "paused") return { state: "blocked", needs: turn.resumeAt ? `The usage limit ran out. It continues by itself at ${new Date(turn.resumeAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.` : "The usage limit ran out. Open it and press Continue once it resets." };
   if (turn.stopReason === "repeated_error") return { state: "failed" };
   if (turn.stopReason === "checks_failed") return { state: "failed", needs: "Its done-when checks still fail." };
   return { state: (turn.recap?.filesChanged ?? turn.files?.length ?? 0) > 0 ? "review_ready" : "done" };
