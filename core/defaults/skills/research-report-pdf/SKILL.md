@@ -14,8 +14,8 @@ The reference is "The Harness Is the Product", a study of AI agent harnesses wri
 1. This is a long task. Call `update_plan` with the stages (frame, research, analyse, write, build, proofread, deliver) and keep it current. Record each decision with `note_progress` (how you read ambiguous names, the outline, the rating weights): on a job this long, old messages get trimmed.
 2. Pick a short slug for the topic, like `ai-agents-2026`. The report lives in `reports/<slug>/` in the workspace: the PDF at the top, and the build folder with your notes in `reports/<slug>/build/`.
 3. Find Python 3.9 or newer with `shell`: `python --version` on Windows (`py -3 --version` if `python` is not found), `python3 --version` on macOS and Linux. Below, `python` means whichever worked. If there is none, ask the user to install it (python.org, or `winget install Python.Python.3.12` on Windows) and start the research meanwhile.
-4. Call `read_skill` with `research-report-kit`. It ends with the kit's folder. Copy the kit with `python "<kit folder>/new_report.py" reports/<slug>/build`, run in the workspace (`cwd: "."`).
-5. Start the one-time setup in the background: `python make.py --setup` with `cwd: "reports/<slug>/build"` and `background: true`. The first time on a computer it downloads about 200 MB (Python packages and Chromium); later reports reuse it. Check it with `command_output` before the first build.
+4. Call `read_skill` with `research-report-kit`. It ends with the kit's folder. Copy the kit with `python "<kit folder>/new_report.py" reports/<slug>/build`, run in the workspace (`cwd: "."`). Run every kit script the same way, with `cwd: "."` and the script's path from the workspace. Without `cwd`, a command runs in the first linked folder, where `reports/` does not exist.
+5. Start the one-time setup in the background: `python reports/<slug>/build/make.py --setup` with `cwd: "."` and `background: true`. The first time on a computer it downloads about 200 MB (Python packages and Chromium); later reports reuse it. Check it with `command_output` before the first build.
 6. Call `set_contract` with the goal and one done-when check, "The report builds and every check passes", whose command is `python "<full path of the build folder>/make.py"`. Syph runs it when you finish and sends you back to fix anything that fails.
 
 ## The standard
@@ -125,22 +125,22 @@ A full landscape runs 35 to 45 pages including the appendix; a narrower question
 
 ## 7. Build
 
-The kit turns `report.json`, `sources.py`, `figures.py` and `content/*.html` into the PDF. Run its commands with `cwd` set to `reports/<slug>/build`, and edit its files with `write_file` and `edit_file`.
+The kit turns `report.json`, `sources.py`, `figures.py` and `content/*.html` into the PDF. Run its scripts from the workspace by their path (`cwd: "."`), as in `python reports/<slug>/build/make.py`, and edit its files with `write_file` and `edit_file`.
 
 1. Look at the example first: `report.json`, `sources.py`, `content/*.html` and the end of `figures.py` build a 14-page sample of the design. Then replace them with the report's own.
 2. Fill `report.json`: the cover text, footer, PDF metadata, the content parts in order, `cards_under` (the id of the subsection that holds the recommendation cards, so the cards appear under it in the bookmarks), and `output`, the PDF's file name one level up, like `../The-Report-Title-Client-Research-YYYY-MM-DD.pdf`.
 3. Register sources in `sources.py`, and cite them in the content with `{{c:key}}` or `{{c:key1,key2}}`.
 4. Write `content/*.html` as HTML fragments built from the components in Appendix A, one file per part. Every h2 and h3 needs an `id` (and `data-num` to be numbered) to appear in the contents and the bookmarks. Sections use `<h2 class="section">`; unnumbered pages use `<h2 class="plain">`.
 5. Put data, scores and charts in `figures.py` (its helpers are listed in `research-report-kit`). Register charts in `FIGURES` (placed with `{{fig:name}}`) and every number the text repeats in `VALUES` (placed with `{{val:key}}`), so the text, tables and charts cannot disagree.
-6. Run `python make.py`. It builds twice (hidden page markers first, then real page numbers), writes the PDF, makes proof images in `proof/`, and runs the automatic checks. It ends with "all checks passed", or lists each problem marked `!` and exits with 1. Fix them and run it again until it passes.
+6. Run `python reports/<slug>/build/make.py`. It builds twice (hidden page markers first, then real page numbers), writes the PDF, makes proof images in `proof/`, and runs the automatic checks. It ends with "all checks passed", or lists each problem marked `!` and exits with 1. Fix them and run it again until it passes.
 
 Other placeholders: `{{toc}}`, `{{sources}}`, and `{{n_sources}}` (which also works in `cover_meta`).
 
 ## 8. Proofread like an editor
 
 - Fix every problem the build marks with `!`: figure text off the canvas, colliding labels or labels crossing a divider, box text that does not fit, near-empty pages, fonts not embedded as TrueType, leftover placeholders, em dashes, doubled words, mixed spelling and duplicated bookmarks. An unknown source key, figure or value stops the build with a message.
-- Look at the pages. `proof/sheet-N.png` shows eight pages at a time, and `python proof.py 12 13` writes `proof/zoom-12.png` and `proof/zoom-13.png` at 100 dpi (file page numbers, the cover being 1).
-  - If screenshots reach you as images: start `python -m http.server 8765 --bind 127.0.0.1` in `reports/<slug>/build/proof` as a background command, open `http://localhost:8765/sheet-1.png` with `browser_open`, and call `browser_screenshot`; do the same for each sheet and zoom. After a rebuild add `?v=2` (then 3, and so on) so the browser does not show an old image. Stop the server with `stop_command` at the end.
+- Look at the pages. `proof/sheet-N.png` shows eight pages at a time, and `python reports/<slug>/build/proof.py 12 13` writes `proof/zoom-12.png` and `proof/zoom-13.png` at 100 dpi (file page numbers, the cover being 1).
+  - If screenshots reach you as images: start `python -m http.server 8765 --bind 127.0.0.1 --directory reports/<slug>/build/proof` as a background command, open `http://localhost:8765/sheet-1.png` with `browser_open`, and call `browser_screenshot`; do the same for each sheet and zoom. After a rebuild add `?v=2` (then 3, and so on) so the browser does not show an old image. Stop the server with `stop_command` at the end.
   - If you cannot see images, or the in-app browser is not available, the checks still catch near-empty pages, overflowing figure text, fonts and leftovers. Say in the delivery message that the layout was checked automatically, and ask the user to look over the charts.
 - Each section starts on a new page; no page is less than a third full except the last page of a section; no heading sits at the bottom of a page; no table, list or glossary pushes a single row onto the next page; the contents fit on one page.
 - Zoom in on every page with a chart, diagram, dense table or screenshot. Check for colliding labels, text outside boxes, and charted numbers that differ from the text.

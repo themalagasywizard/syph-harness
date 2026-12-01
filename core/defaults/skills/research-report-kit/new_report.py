@@ -16,6 +16,8 @@ if os.path.isdir(dest) and os.listdir(dest):
     sys.exit(f"{dest} already has files in it. Pick a new folder, or carry on with the report that is there.")
 shutil.copytree(KIT, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns(
     "__pycache__", "proof", "fonts", "*.pdf", "body.html", "cover.html", "pages.json", "toc.json", "cards.json", "warnings.json"))
+make = os.path.join(dest, "make.py")
 print(f"Kit copied to {dest}")
-print("Next, in that folder: python make.py --setup (once per computer), then fill report.json, sources.py,")
-print("content/*.html and the data at the end of figures.py, and run python make.py.")
+print(f'Next, once per computer: python "{make}" --setup')
+print("Then fill report.json, sources.py, content/*.html and the data at the end of figures.py in that folder,")
+print(f'and build with: python "{make}"')

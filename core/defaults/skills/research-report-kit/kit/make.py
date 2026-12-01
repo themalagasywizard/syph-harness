@@ -46,7 +46,7 @@ if "--setup" in sys.argv:
     setup()
 py = sys.executable if ready(sys.executable) else VPY if ready(VPY) else None
 if not py:
-    sys.exit(f"The build needs {', '.join(PACKAGES)} and Playwright's Chromium. Run once: python make.py --setup")
+    sys.exit(f"The build needs {', '.join(PACKAGES)} and Playwright's Chromium. Run once: python \"{os.path.join(HERE, 'make.py')}\" --setup")
 steps = [] if os.path.exists(os.path.join(HERE, "fonts", "Inter-Regular.ttf")) else [["fonts.py"]]
 steps += [["build.py", "1"], ["render.py"], ["pages.py"], ["build.py", "2"], ["render.py"], ["merge.py"], ["proof.py"], ["checks.py"]]
 for step in steps:
