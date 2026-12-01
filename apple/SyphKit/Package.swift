@@ -1,4 +1,4 @@
-// swift-tools-version:5.10
+// swift-tools-version:6.0
 // SyphKit: Swift code shared by the iPhone app (ios/) and the Mac app (apple/macOS/).
 //
 // Both apps compile these sources straight into their own module (an Xcode synchronized folder), so
@@ -17,5 +17,6 @@ let package = Package(
             dependencies: ["SyphKit"],
             path: "Tests/SyphKitTests"
         ),
-    ]
+    ],
+    swiftLanguageModes: [.v5]
 )
