@@ -305,6 +305,8 @@ export interface ChatRecord {
   loadedTools?: string[];
   /** When a run paused by a used-up plan window continues by itself (ISO time). */
   resumeAt?: string;
+  /** Automatic continues in a row so far (reset when a run ends without pausing). */
+  autoResumes?: number;
   /** "coordinator": a project's main chat, with the thread tools. "thread": a chat it started. */
   role?: "coordinator" | "thread";
   /** For a thread: the project's coordinator chat it belongs to. */

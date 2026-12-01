@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { existsSync, readFileSync } from "node:fs";
 import { historyTokens, stripReasoning, workingBudget } from "../src/context.ts";
-import { costReport } from "../src/cost.ts";
+import { costReport, formatRunBreakdown, runBreakdown } from "../src/cost.ts";
+import { listCases, suiteCases } from "../src/evals/index.ts";
 import { Harness } from "../src/harness.ts";
 import { store } from "../src/index.ts";
 import { findToolsTool, useToolTool } from "../src/longtask.ts";
@@ -206,6 +207,46 @@ test("cost per verified task counts only runs whose checks all passed", async ()
   assert.equal(r.perVerified!.promptTokens, 2_500_000);
   assert.equal(r.perVerified!.quotaPct, 50);
   assert.ok(Math.abs(r.cacheHitRate - 0.32) < 1e-9);
+});
+
+test("any long tool result goes to a file, except files the model asked to read", async () => {
+  const home = tempHome();
+  const { defineTool } = await import("../src/tools/types.ts");
+  const { z } = await import("zod");
+  const page = defineTool({ name: "fetch_page", description: "page", permission: "auto", schema: z.object({}), run: () => "start " + big(40_000) + " end" });
+  const reg = new ToolRegistry([page, ...builtinTools]);
+  const r = await reg.execute("fetch_page", "{}", ctxFor(home));
+  assert.ok(r.ok && r.result.length < 20_000, "spilled");
+  assert.match(r.result, /full output is in .*tool-output/);
+  assert.match(r.result, /end$/);
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(home.path("workspace", "long.txt"), big(20_000));
+  const read = await reg.execute("read_file", JSON.stringify({ path: "long.txt" }), ctxFor(home));
+  assert.doesNotMatch(read.result, /tool-output/, "read_file sizes its own result");
+});
+
+test("cost benchmarks stay out of the normal eval suite", () => {
+  const home = tempHome();
+  assert.ok(listCases(home).some((c) => c.id === "longtask-report-mini"));
+  assert.ok(!suiteCases(home).some((c) => c.id === "longtask-report-mini"));
+});
+
+test("a run's breakdown shows where its tokens went", async () => {
+  const home = tempHome();
+  const { appendFileSync, mkdirSync } = await import("node:fs");
+  mkdirSync(home.path("traces/d"), { recursive: true });
+  const ev = (o: object) => appendFileSync(home.path("traces/d/r1.jsonl"), JSON.stringify(o) + "\n");
+  ev({ type: "status", contextTokens: 10_000 });
+  ev({ type: "tool_result", name: "web_fetch", ok: true, result: big(8_000) });
+  ev({ type: "tool_result", name: "shell", ok: false, result: "Error: x" });
+  ev({ type: "status", contextTokens: 14_000 });
+  appendFileSync(home.path("traces/index.jsonl"), JSON.stringify({ runId: "r1", kind: "chat", model: "mock:main", strategy: "direct", startedAt: new Date().toISOString(), status: "ok", promptTokens: 24_000, cachedTokens: 12_000, completionTokens: 100, costUsd: 0, input: "", output: "", toolErrors: 1, file: "traces/d/r1.jsonl", steps: 2, peakContext: 14_000 }) + "\n");
+  const b = runBreakdown(home, "latest")!;
+  assert.deepEqual(b.contextBySteps, [10_000, 14_000]);
+  assert.equal(b.tools[0].name, "web_fetch");
+  assert.equal(b.tools[0].resultTokens, 2_000);
+  assert.equal(b.tools[1].errors, 1);
+  assert.match(formatRunBreakdown(b), /50% cached.*average 12K, peak 14K/s);
 });
 
 // Type-only use, so the import of ChatMessage stays meaningful for readers of the helpers above.

@@ -30,6 +30,12 @@ export function listCases(home: Home): EvalCase[] {
     .filter((c): c is EvalCase => !!c && !!c.input && Array.isArray(c.checks));
 }
 
+/** Cost benchmarks (tag "cost") are long and run only when named, e.g. by `syph cost --eval`. */
+export const isCostCase = (c: EvalCase) => !!c.tags?.includes("cost");
+
+/** The cases a suite runs by default: everything but the cost benchmarks. */
+export const suiteCases = (home: Home) => listCases(home).filter((c) => !isCostCase(c));
+
 export function isHeldOut(home: Home, caseId: string) {
   const frac = home.config().evolve.heldOutFraction;
   return parseInt(hash(caseId).slice(0, 8), 16) % 1000 < frac * 1000;
@@ -220,7 +226,7 @@ export async function runSuite(
   model: string,
   opts: { caseIds?: string[]; samples?: number; concurrency?: number; record?: boolean; onProgress?: (done: number, total: number, r: CaseResult) => void } = {},
 ): Promise<EvalRunSummary & { results: CaseResult[] }> {
-  const cases = listCases(home).filter((c) => !opts.caseIds || opts.caseIds.includes(c.id));
+  const cases = opts.caseIds ? listCases(home).filter((c) => opts.caseIds!.includes(c.id)) : suiteCases(home);
   const results: CaseResult[] = [];
   const extraTools = (await loadExtensions(home)).extensions.flatMap((e) => e.tools);
   let next = 0;

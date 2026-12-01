@@ -1,6 +1,6 @@
 #!/usr/bin/env -S npx tsx
 // syph serve | chat "<message>" | eval [model] | evolve [model] | cost [days] | export | home
-import { costReport, formatCostReport, Harness, store } from "@syph/core";
+import { costReport, formatCostReport, formatRunBreakdown, Harness, isCostCase, listCases, runBreakdown, runSuite, store } from "@syph/core";
 import { createApp } from "./server.ts";
 import { loadAppEnv } from "./env.ts";
 
@@ -77,12 +77,33 @@ async function main() {
     case "cost": {
       // Cost per verified task over the last N days (default 7), from the run traces.
       const model = flag("model");
+      const run = flag("run");
+      if (run) {
+        // Where one run's tokens went: steps, context per step, tool results.
+        const b = runBreakdown(h.home, run);
+        console.log(b ? formatRunBreakdown(b) : `No chat or task run ${run}.`);
+        break;
+      }
+      const evalAt = args.indexOf("--eval");
+      if (evalAt >= 0) {
+        // The cost benchmarks (eval cases tagged "cost"), which the normal suite leaves out.
+        args.splice(evalAt, 1);
+        const ref = model ?? args[0] ?? h.home.config().defaults.taskModel;
+        const ids = listCases(h.home).filter(isCostCase).map((c) => c.id);
+        if (!ids.length) {
+          console.log("No eval cases tagged \"cost\".");
+          break;
+        }
+        const r = await runSuite(h.home, ref, { caseIds: ids, record: false });
+        for (const c of r.results) console.log(`${c.id}: score ${Math.round(c.score * 100)}%, ${c.steps ?? "?"} steps, ${Math.round((c.promptTokens ?? 0) / 1000)}K prompt tokens (${c.promptTokens ? Math.round(((c.cachedTokens ?? 0) / c.promptTokens) * 100) : 0}% cached)${c.notes.length ? `: ${c.notes[0]}` : ""}`);
+        break;
+      }
       const days = Number(args[0] ?? 7) || 7;
       console.log(formatCostReport(costReport(h.home, { since: new Date(Date.now() - days * 86_400_000).toISOString(), model })));
       break;
     }
     default:
-      console.log("Usage: syph [serve|chat <text>|eval [model]|evolve [model]|cost [days]|export|home] [--home <dir>] [--port <n>] [--model <ref>]");
+      console.log("Usage: syph [serve|chat <text>|eval [model]|evolve [model]|cost [days] [--run <id|latest>] [--eval]|export|home] [--home <dir>] [--port <n>] [--model <ref>]");
   }
   await h.close();
 }

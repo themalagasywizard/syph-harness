@@ -1,7 +1,13 @@
 import { z } from "zod";
 import type { ToolSpec } from "../providers/llm.ts";
 import { truncate } from "../util.ts";
+import { spillLong } from "./spill.ts";
 import type { Permission, Tool, ToolContext } from "./types.ts";
+
+/** Results of these tools are already sized by the tool (page ranges, skill files, bookkeeping). */
+const NO_SPILL = new Set(["read_file", "read_skill", "note_progress", "set_contract", "update_plan", "find_tools", "use_tool", "ask_user"]);
+/** Any other tool result longer than this goes to a file; the model gets the start, the end and the path. */
+export const GENERIC_SPILL_CHARS = 16_000;
 
 export class ToolRegistry {
   private tools = new Map<string, Tool>();
@@ -79,7 +85,9 @@ export class ToolRegistry {
     }
     if (reason && !(await ctx.approve(name, args, reason))) return { ok: false, result: "The user declined this action. Do not retry it; continue without it or ask what they prefer.", args };
     try {
-      const result = truncate(String(await tool.run(args, ctx)), 40_000);
+      const raw = String(await tool.run(args, ctx));
+      // Every later step re-sends a result, so long ones (web pages, connector dumps) go to a file.
+      const result = NO_SPILL.has(name) || !ctx.workspace ? truncate(raw, 40_000) : spillLong(raw, ctx, GENERIC_SPILL_CHARS);
       // Loud failure: a tool that reports an error is a failed call, so the loop and the UI see it.
       return { ok: !/^Error\b/.test(result), result, args };
     } catch (e) {

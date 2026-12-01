@@ -8,7 +8,7 @@ import { planPrompt, updatePlanTool } from "./plan.ts";
 import { failedChecksMessage, findToolsTool, useToolTool, longTaskPrompt, longTaskTools, planToProgress, progressKey, progressPrompt, readProgress, runChecks, updateProgress } from "./longtask.ts";
 import { connectorAgentTools, connectorPrompt } from "./connectors/agent-tools.ts";
 import { buildSystemPrompt, compactHistory, elideToolResult, stripReasoning, workingBudget } from "./context.ts";
-import { caseFromRun, evalHistory, listCases, runSuite } from "./evals/index.ts";
+import { caseFromRun, evalHistory, listCases, runSuite, suiteCases } from "./evals/index.ts";
 import { evolveOnce, gate } from "./evolve/engine.ts";
 import { acceptProposal, commitUserChange, createProposal, getProposal, listProposals, rejectProposal, rollbackProposal, save, type ProposalInput } from "./evolve/proposals.ts";
 import { addExample } from "./examples.ts";
@@ -18,6 +18,7 @@ import { Home } from "./home.ts";
 import { addUsage, emptyUsage, runAgent, STEER_PREFIX } from "./loop.ts";
 import { connectMcp, type McpConnection } from "./mcp.ts";
 import { complete } from "./providers/llm.ts";
+import { chatGptLimits } from "./providers/chatgpt.ts";
 import { CreditsError, providerName } from "./providers/client.ts";
 import { getProfile, learnContextWindow, listModels, resolveModel, saveProfile } from "./providers/models.ts";
 import { miniMaxUsage, type ProviderUsage } from "./providers/usage.ts";
@@ -111,6 +112,8 @@ const stripImages = (m: ChatMessage): ChatMessage => {
 
 /** What a run paused by a used-up plan window is told when it continues. */
 export const RESUME_TEXT = "Continue the task from your handover and the saved progress. Don't redo finished work.";
+/** Automatic continues in a row before a paused run waits for the user. */
+const MAX_AUTO_RESUMES = 3;
 
 /** Tools a research sub-agent gets: reading the web and files, and writing its notes. */
 const SUBAGENT_TOOLS = ["web_fetch", "web_search", "read_file", "list_files", "search_files", "write_file", "read_skill"];
@@ -772,6 +775,11 @@ export class Harness {
     } catch {
       return [];
     }
+    if (resolved.provider === "chatgpt") {
+      // ChatGPT's limits come with each answer and are saved; there is nothing to fetch.
+      const l = chatGptLimits(this.home);
+      return (l?.meters ?? []).filter((m) => m.total > 0).map((m) => ({ label: m.label, leftPct: Math.max(0, 100 - (m.used / m.total) * 100), resetsAt: m.resetsAt }));
+    }
     if (resolved.provider !== "minimax" || !resolved.apiKey) return [];
     const hit = this.planCache.get(model);
     if (fresh || !hit || Date.now() - hit.at > 120_000) {
@@ -1061,13 +1069,19 @@ export class Harness {
         chat.history = [...history.map(stripImages), ...kept, { role: "assistant", content: result.content }];
       }
       if (paused) {
-        const at = await this.resumeTime(model);
+        // At most three automatic continues in a row: a run that keeps pausing waits for the user.
+        const tries = opts.auto && text === RESUME_TEXT ? (chat.autoResumes ?? 0) + 1 : 1;
+        const at = tries <= MAX_AUTO_RESUMES ? await this.resumeTime(model) : null;
         if (at && this.home.config().agent.autoResume !== false) {
           chat.resumeAt = new Date(at).toISOString();
+          chat.autoResumes = tries;
           this.scheduleResume(chatId, at);
           relay({ type: "note", text: `Paused until the plan resets. Syph continues this run at ${new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.` });
+        } else if (tries > MAX_AUTO_RESUMES) {
+          delete chat.autoResumes;
+          relay({ type: "note", text: `Paused again after ${MAX_AUTO_RESUMES} automatic continues. Send a message to carry on; the progress so far is saved.` });
         }
-      }
+      } else delete chat.autoResumes;
       turn.content = result.content;
       if (turn.files?.length) turn.files = markFinal(turn.files, result.content);
       if (result.stopReason !== "done") turn.stopReason = result.stopReason;
@@ -1115,6 +1129,8 @@ export class Harness {
     fresh.model = model;
     if (chat.resumeAt) fresh.resumeAt = chat.resumeAt;
     else delete fresh.resumeAt;
+    if (chat.autoResumes) fresh.autoResumes = chat.autoResumes;
+    else delete fresh.autoResumes;
     store.saveChat(this.home, fresh);
     return turn;
   }
@@ -1207,7 +1223,7 @@ export class Harness {
 
   runEvals(model = this.home.config().defaults.chatModel, samples = 1) {
     return this.startJob("eval", `Evals on ${model}`, async (log) => {
-      log(`Running ${listCases(this.home).length} cases on ${model}…`);
+      log(`Running ${suiteCases(this.home).length} cases on ${model}…`);
       const r = await runSuite(this.home, model, { samples, onProgress: (d, t, c) => log(`${d}/${t} ${c.id}: ${Math.round(c.score * 100)}%${c.notes.length ? ` (${c.notes[0]})` : ""}`) });
       log(`Score ${(r.score * 100).toFixed(1)}%, held-out ${(r.heldOutScore * 100).toFixed(1)}%.`);
       return { id: r.id, score: r.score, heldOutScore: r.heldOutScore };

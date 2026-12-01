@@ -110,7 +110,8 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
   const specs = () => (run.tools && run.ctx ? run.tools.specs(run.ctx) : undefined);
   const started = Date.now();
   let emptyRetries = 0;
-  let lastPrompt = 0;
+  // Tokens the provider counts beyond our estimate of the messages (tool specs, wire overhead).
+  let overhead = 0;
   let stopReason: StopReason = "done";
   let question: AgentResult["question"];
   // A tool (ask_user) can end the turn once this step's tools have run.
@@ -182,7 +183,7 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
 
     // Keep the context inside the working budget. One compaction takes it well below the budget
     // (hysteresis), so the cached prefix then stays byte-identical for many steps.
-    const used = Math.max(lastPrompt, historyTokens(messages));
+    const used = historyTokens(messages) + overhead;
     const nearFull = used > window * 0.8;
     if (used > budget && (step - lastCompactStep >= 5 || nearFull)) {
       const target = budget * COMPACT_TARGET;
@@ -196,8 +197,7 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
       // foldMiddle may have shortened the list: messages added by this run start no later than before.
       if (messages.length < before) shownImages = shownImages.filter((m) => messages.includes(m));
       lastCompactStep = step;
-      lastPrompt = 0; // the last reported prompt size no longer applies
-      emit({ type: "note", text: `Compacted the context from about ${Math.round(used / 1000)}K tokens to ${Math.round(historyTokens(messages) / 1000)}K.` });
+      emit({ type: "note", text: `Compacted the context from about ${Math.round(used / 1000)}K tokens to ${Math.round((historyTokens(messages) + overhead) / 1000)}K.` });
     }
 
     // Think less on a step that only follows up on a write or a note, when the plan weighs effort.
@@ -245,7 +245,7 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
       return result(text);
     }
     addUsage(usage, res);
-    lastPrompt = res.promptTokens;
+    if (res.promptTokens > 0) overhead = Math.max(0, res.promptTokens - historyTokens(messages));
     emit({ type: "step", step, usage: { promptTokens: res.promptTokens, completionTokens: res.completionTokens, costUsd: res.costUsd } });
     emit({ type: "status", step, contextTokens: res.promptTokens || historyTokens(messages), contextWindow: window, usage: { ...usage }, cachedTokens: res.cachedTokens ?? 0 });
 

@@ -1,7 +1,7 @@
 // Cost per verified task: what runs spent, divided by the runs whose done-when checks all passed.
 // A run that ends without green checks counts its cost but not its task. Read from traces/index.jsonl.
 import type { Home } from "./home.ts";
-import { listRuns, type RunSummary } from "./trace.ts";
+import { listRuns, readTrace, type RunSummary } from "./trace.ts";
 
 export interface CostReport {
   since: string;
@@ -73,4 +73,45 @@ export function formatCostReport(r: CostReport): string {
     ...r.byModel.map((m) => `  ${m.model}: ${m.runs} runs, ${m.verified} verified, ${k(m.promptTokens)} prompt tokens, ${Math.round(m.cacheHitRate * 100)}% cached`),
   ];
   return lines.join("\n");
+}
+
+export interface RunBreakdown {
+  run: RunSummary;
+  /** Per tool: calls, failed calls and the tokens its results added (about 4 characters a token). */
+  tools: { name: string; calls: number; errors: number; resultTokens: number }[];
+  /** Prompt size of each step, in tokens, as the provider counted it. */
+  contextBySteps: number[];
+}
+
+/** Where one run's tokens went (`syph cost --run <id|latest>`). Null when the run isn't found. */
+export function runBreakdown(home: Home, runId: string): RunBreakdown | null {
+  const runs = listRuns(home).filter((r) => r.kind === "chat" || r.kind === "task");
+  const run = runId === "latest" ? runs.at(-1) : runs.find((r) => r.runId === runId);
+  if (!run) return null;
+  const tools = new Map<string, { name: string; calls: number; errors: number; resultTokens: number }>();
+  const contextBySteps: number[] = [];
+  for (const e of readTrace(home, run.runId) as any[]) {
+    if (e.type === "tool_result") {
+      const t = tools.get(e.name) ?? { name: e.name, calls: 0, errors: 0, resultTokens: 0 };
+      t.calls++;
+      if (!e.ok) t.errors++;
+      t.resultTokens += Math.ceil(String(e.result ?? "").length / 4);
+      tools.set(e.name, t);
+    }
+    if (e.type === "status") contextBySteps.push(Number(e.contextTokens) || 0);
+  }
+  return { run, tools: [...tools.values()].sort((a, b) => b.resultTokens - a.resultTokens), contextBySteps };
+}
+
+export function formatRunBreakdown(b: RunBreakdown): string {
+  const k = (n: number) => (n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(Math.round(n)));
+  const r = b.run;
+  const steps = b.contextBySteps;
+  const avg = steps.length ? steps.reduce((a, n) => a + n, 0) / steps.length : 0;
+  return [
+    `${r.runId} (${r.model}, ${r.startedAt.slice(0, 16).replace("T", " ")}): ${r.stopReason ?? r.status}, ${isVerified(r) ? "verified" : "not verified"}.`,
+    `${r.steps ?? steps.length} steps, ${k(r.promptTokens)} prompt tokens (${r.promptTokens ? Math.round(((r.cachedTokens ?? 0) / r.promptTokens) * 100) : 0}% cached), ${k(r.completionTokens)} output. Context per step: average ${k(avg)}, peak ${k(r.peakContext ?? Math.max(0, ...steps))}, ${r.compactions ?? 0} compactions.`,
+    "Tool results (each is re-sent on every later step until compacted):",
+    ...b.tools.map((t) => `  ${t.name}: ${t.calls} calls${t.errors ? `, ${t.errors} failed` : ""}, ${k(t.resultTokens)} tokens`),
+  ].join("\n");
 }

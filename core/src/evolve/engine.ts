@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { corePromptPath } from "../context.ts";
-import { listCases, runSuite, type CaseResult } from "../evals/index.ts";
+import { listCases, suiteCases, runSuite, type CaseResult } from "../evals/index.ts";
 import { testExtension } from "../extensions.ts";
 import type { Home } from "../home.ts";
 import { complete } from "../providers/llm.ts";
@@ -119,7 +119,7 @@ export interface EvolveResult {
 export async function evolveOnce(home: Home, model: string, log: Log = () => {}): Promise<EvolveResult> {
   const cfg = home.config();
   const samples = cfg.evolve.samplesPerCase;
-  log(`Baseline: running ${listCases(home).length} eval cases on ${model} (${samples} samples each)…`);
+  log(`Baseline: running ${suiteCases(home).length} eval cases on ${model} (${samples} samples each)…`);
   const base = await runSuite(home, model, { samples, onProgress: (d, t) => d % 5 === 0 && log(`  ${d}/${t} cases`) });
   log(`Baseline score ${(base.score * 100).toFixed(1)}% (held-out ${(base.heldOutScore * 100).toFixed(1)}%).`);
   const failing = base.results.filter((r) => !r.heldOut && r.score < PASS).sort((a, b) => a.score - b.score);
