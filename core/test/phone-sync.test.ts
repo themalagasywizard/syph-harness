@@ -131,3 +131,21 @@ test("the sync snapshot lists recent chats without their model history", () => {
   assert.equal(chats.find((c) => c.id === b.id)!.running, true);
   assert.equal(phoneSnapshotChats(home, { since: "9999" }).length, 0);
 });
+
+test("a push can't reach files outside the chats folder, and deletes through the runner", () => {
+  const home = tempHome();
+  const keep = store.createChat(home, { title: "Keep me" });
+  const gone = store.createChat(home, { title: "Delete me" });
+  const removed: string[] = [];
+  const { runner, started } = fakeRunner();
+  runner.removeChat = (id) => removed.push(id);
+  const r = applyPhonePush(home, {
+    prompts: [{ id: "p1", chatId: `../chats/${keep.id}`, text: "hi" }],
+    deletedChatIds: [`../chats/${keep.id}`, "../secrets/phone-sync-seen", gone.id],
+  }, runner);
+  assert.equal(started.length, 0);
+  assert.equal(r.failed[0]?.error, "Not a chat id.");
+  assert.deepEqual(removed, [gone.id]);
+  assert.equal(r.deletedChats, 1);
+  assert.ok(store.getChat(home, keep.id));
+});

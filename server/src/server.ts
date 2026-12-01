@@ -653,7 +653,19 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
     return { shared: true, keys };
   });
   route("POST", "/api/sync/push", (_q, _s, _p, body) => {
-    const result = applyPhonePush(home, body ?? {}, h);
+    const result = applyPhonePush(home, body ?? {}, {
+      isLive: (id) => h.isLive(id),
+      startChat: (id, text, o) => h.startChat(id, text, o),
+      queueMessage: (id, text) => h.queueMessage(id, text),
+      stopChat: (id) => h.stopChat(id),
+      // Same as DELETE /api/chats/:id: a project thread leaves its coordinator's list too.
+      removeChat: (id) => {
+        const c = store.getChat(home, id);
+        h.terminal.runningFor(id).forEach((e) => h.terminal.stop(e.id));
+        if (c?.role === "thread" && c.parentId) h.threads.remove(c.parentId, id);
+        else store.deleteChat(home, id);
+      },
+    });
     if (result.importedChats || result.queuedRuns || result.deletedChats || Object.keys(result.projectIdMap).length) h.chatsChanged();
     return result;
   });

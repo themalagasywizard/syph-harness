@@ -13,6 +13,8 @@ export interface PhoneSyncRunner {
   startChat(chatId: string, text: string, opts: { model?: string }): unknown;
   queueMessage(chatId: string, text: string): unknown;
   stopChat(chatId: string): unknown;
+  /** Delete a chat the way the app does (a project thread also leaves its coordinator's list). Defaults to removing the file. */
+  removeChat?(chatId: string): unknown;
 }
 
 export interface PhonePushResult {
@@ -30,6 +32,8 @@ export interface PhonePushResult {
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+/** Ids that name a chat or project file: never a path. */
+const isId = (v: string | undefined): v is string => !!v && /^[\w-]{1,128}$/.test(v);
 const SEEN_MAX = 500;
 
 /** Prompt ids already run, so a repeated push doesn't run a prompt twice. */
@@ -59,7 +63,11 @@ export function applyPhonePush(home: Home, body: any, runner: PhoneSyncRunner): 
     }
     projectIdMap[phoneId] = found.id;
   }
-  const mapProject = (pid: string | undefined) => (pid ? projectIdMap[pid] ?? projects.find((x) => x.phoneId === pid)?.id ?? pid : undefined);
+  const mapProject = (pid: string | undefined) => {
+    if (!pid) return undefined;
+    const id = projectIdMap[pid] ?? projects.find((x) => x.phoneId === pid)?.id ?? pid;
+    return isId(id) ? id : undefined;
+  };
 
   // 2. Chats made on the phone (same rules as POST /api/chats/import).
   for (const c of Array.isArray(body?.chats) ? body.chats : []) {
@@ -83,6 +91,11 @@ export function applyPhonePush(home: Home, body: any, runner: PhoneSyncRunner): 
     const chatId = str(q?.chatId);
     if (!pid || !text || !chatId || seen.has(pid)) continue;
     const target = mapChat(chatId);
+    if (!isId(target)) {
+      failed.push({ id: pid, error: "Not a chat id." });
+      seen.add(pid);
+      continue;
+    }
     try {
       if (!store.getChat(home, target)) throw new Error("That chat isn't on the computer any more.");
       if (runner.isLive(target)) runner.queueMessage(target, text);
@@ -102,9 +115,10 @@ export function applyPhonePush(home: Home, body: any, runner: PhoneSyncRunner): 
     const cid = str(raw);
     if (!cid) continue;
     const target = mapChat(cid);
-    if (!store.getChat(home, target)) continue;
+    if (!isId(target) || !store.getChat(home, target)) continue;
     runner.stopChat(target);
-    store.deleteChat(home, target);
+    if (runner.removeChat) runner.removeChat(target);
+    else store.deleteChat(home, target);
     deletedChats++;
   }
 
