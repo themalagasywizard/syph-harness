@@ -1,0 +1,79 @@
+<h2 class="section" id="s5" data-num="5">Our product: where it stands and what to build</h2>
+<p class="section-lead">How our product compares with the field on architecture and interface, then prioritised recommendations, each with the evidence, the change and how to measure it.</p>
+
+<h3 id="s5-1" data-num="5.1">Our product today</h3>
+<p>Describe the product as it is at the pinned commit: product areas, architecture, defaults, budgets. Cite the README and code.{{c:our-readme}}</p>
+<figure>
+<div class="ft">Figure 5. Architecture at the pinned commit</div>
+<div class="fs">Orange markers point to the recommendations in Section 5.6 that change each part.</div>
+{{fig:architecture}}
+<figcaption>Source: our reading of the repository.</figcaption>
+</figure>
+
+<h3 id="s5-2" data-num="5.2">Strengths to build on</h3>
+<table class="compact">
+<thead><tr><th style="width:22%">Strength</th><th style="width:43%">What our product does</th><th>Closest equivalent elsewhere</th></tr></thead>
+<tbody><tr><td><strong>A strength</strong></td><td>Concrete behaviour, from the code.</td><td>Who else does it and how well.{{c:vendor-docs}}</td></tr></tbody></table>
+
+<h3 id="s5-3" data-num="5.3">Against the field</h3>
+<table class="compact matrix">
+<thead><tr><th class="l" style="width:34%">Capability</th><th class="own">Ours</th><th>Product A</th><th>Product B</th><th>Product C</th></tr></thead>
+<tbody>
+<tr><td class="l">A capability buyers expect</td><td class="own"><span class="dot d2"></span></td><td><span class="dot d2"></span></td><td><span class="dot d1"></span></td><td><span class="dot d0"></span></td></tr>
+<tr><td class="l">Another capability</td><td class="own"><span class="dot d0"></span></td><td><span class="dot d2"></span></td><td><span class="dot d2"></span></td><td><span class="dq">?</span></td></tr>
+</tbody></table>
+<p class="small"><span class="dot d2"></span> built in &nbsp; <span class="dot d1"></span> partial or through extensions &nbsp; <span class="dot d0"></span> absent &nbsp; <span class="dq">?</span> not documented in the sources we read.</p>
+
+<h3 id="s5-4" data-num="5.4">Scorecard</h3>
+<figure>
+<div class="ft">Figure 6. Our technical scores today and after the P0–P1 roadmap</div>
+<div class="fs">Scores out of 10 per KPI, with the best score among the products rated for reference.</div>
+{{fig:scorecard}}
+<figcaption>Source: our assessment (Section 3.1). The target is a projection, not a measurement.</figcaption>
+</figure>
+
+<h3 id="s5-5" data-num="5.5">Interface patterns that are winning</h3>
+<table class="compact">
+<thead><tr><th style="width:20%">Pattern</th><th style="width:26%">Best example today</th><th style="width:27%">Ours today</th><th>Next step for us</th></tr></thead>
+<tbody><tr><td><strong>Agree the plan first</strong></td><td>Who does it best.{{c:vendor-docs}}</td><td>What we have. <strong>Best in class.</strong></td><td>The next step (R9).</td></tr></tbody></table>
+
+<h3 id="s5-6" data-num="5.6">Recommendations</h3>
+<p>Say how many moves, in how many priority bands, and define effort: S is up to a week, M two to four weeks, L one to two months.</p>
+<table class="compact">
+<thead><tr><th>ID</th><th>Move</th><th>Priority</th><th>Effort</th><th>Main KPIs moved</th></tr></thead>
+<tbody>
+<tr><td><strong>R1</strong></td><td>A move named as an outcome</td><td><span class="pill p0">P0</span></td><td>S–M</td><td>Efficiency, latency</td></tr>
+<tr><td><strong>R2</strong></td><td>A second move</td><td><span class="pill p1">P1</span></td><td>L</td><td>Quality</td></tr>
+</tbody></table>
+
+<h4 class="band">P0: fix what blocks trust and cost (weeks 1 to 6)</h4>
+<div class="rec-card">
+<h4><span class="rid">R1</span> A move named as an outcome <span class="pill p0">P0</span></h4>
+<p><span class="lbl">Why</span>The evidence: what the field does, what it costs us today, with the exact code location (<code>src/file.ts:24–35</code>) and a citation.{{c:vendor-blog}}</p>
+<p><span class="lbl">How</span></p>
+<ul><li><strong>A concrete change.</strong> What to build and where, specific enough to start on Monday.</li>
+<li><strong>A second change.</strong> With the design choice and its reason.</li></ul>
+<p class="metric"><span class="lbl">Measure</span>The metric, its target and how to collect it.</p>
+</div>
+
+<h4 class="band">P1: build the lead (weeks 7 to 13)</h4>
+<div class="rec-card">
+<h4><span class="rid">R2</span> A second move <span class="pill p1">P1</span></h4>
+<p><span class="lbl">Why</span>Evidence and code reference.</p>
+<p><span class="lbl">How</span>The design in two or three sentences.</p>
+<p class="metric"><span class="lbl">Measure</span>Metric and target.</p>
+</div>
+
+<h3 id="s5-7" data-num="5.7">The first 90 days</h3>
+<table class="compact">
+<thead><tr><th style="width:10%">Weeks</th><th style="width:50%">Deliver</th><th>Exit criteria</th></tr></thead>
+<tbody><tr><td><strong>1–2</strong></td><td>R1 and the quick wins.</td><td>A measurable exit test.</td></tr></tbody></table>
+
+<h3 id="s5-8" data-num="5.8">KPIs to run the product by</h3>
+<table class="compact">
+<thead><tr><th style="width:26%">KPI</th><th style="width:50%">Definition</th><th>Target in 90 days</th></tr></thead>
+<tbody><tr><td><strong>Cost per verified task</strong></td><td>Spend divided by tasks whose checks pass.</td><td>Down 50%</td></tr></tbody></table>
+
+<h3 id="s5-9" data-num="5.9">What not to do</h3>
+<ul><li><strong>A tempting move to avoid.</strong> Why, with evidence.</li></ul>
+<div class="callout take"><span class="ct">The bottom line</span><p>Three or four sentences: what the product is, what it needs, and the position it can own.</p></div>

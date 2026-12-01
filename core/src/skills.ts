@@ -58,7 +58,10 @@ export function readSkill(home: Home, name: string): string | null {
   if (!s) return null;
   const { body } = parseFrontmatter(home.read(s.path) ?? "");
   const extra = skillFiles(home, s.dir).filter((p) => !p.endsWith("/SKILL.md"));
-  return body.trim() + (extra.length ? `\n\nFiles in this skill: ${extra.join(", ")}` : "");
+  if (!extra.length) return body.trim();
+  // The file tools only reach the workspace and linked folders, so give the full path for shell.
+  const base = `skills/${s.dir}/`;
+  return `${body.trim()}\n\nThis skill's folder: ${home.path("skills", s.dir)}\nFiles in it: ${extra.map((p) => p.slice(base.length)).join(", ")}\nRead or run them with shell, by their full path in that folder.`;
 }
 
 /** Everything in a skill's folder (home-relative paths). */
