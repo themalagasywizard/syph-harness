@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Cloud, Cpu, Download, Plug, Server, Sparkles, Zap } from "lucide-react";
+import { Bot, ChevronDown, ChevronsDownUp, ChevronsUpDown, Cloud, Cpu, Download, Plug, Server, Sparkles, Zap } from "lucide-react";
 import { Toggle } from "../components/Toggle";
 import { ModelPicker } from "../components/ModelPicker";
 import { GeminiKey, MiniMaxKey, OpenRouterKey } from "../components/OpenRouterKey";
+import { ChatGptConnect } from "../components/ChatGptConnect";
 import { UsageCard } from "../components/UsageBar";
 import { InterfaceSettings } from "../components/InterfaceSettings";
 import { PhonePairing } from "../components/PhonePairing";
@@ -13,6 +14,7 @@ import { SETTINGS_SECTIONS } from "../settingsIndex";
 
 const MINIMAX_DEFAULT = "minimax:MiniMax-M3.1-Flash";
 const GEMINI_DEFAULT = "gemini:gemini-4-neon";
+const CHATGPT_DEFAULT = "chatgpt:gpt-6.2-sol";
 
 const OPEN_KEY = "syph.settingsOpen";
 function readOpen(): string[] {
@@ -91,7 +93,7 @@ export function SettingsView({ section, item }: { section?: string; item?: strin
   const provider = (name: string) => cfg.providers.find((p) => p.name === name);
 
   const summary: Record<string, string> = {
-    providers: `OpenRouter ${cfg.hasOpenRouterKey ? "key set" : "no key"} · MiniMax ${cfg.hasMiniMaxKey ? "key set" : "no key"} · Gemini ${cfg.hasGeminiKey ? "key set" : "no key"} · Local`,
+    providers: `OpenRouter ${cfg.hasOpenRouterKey ? "key set" : "no key"} · MiniMax ${cfg.hasMiniMaxKey ? "key set" : "no key"} · Gemini ${cfg.hasGeminiKey ? "key set" : "no key"} · ChatGPT ${cfg.hasChatGpt ? "signed in" : "not signed in"} · Local`,
     defaults: `Chat ${shortModel(cfg.defaults.chatModel)} · Frontend ${shortModel(cfg.defaults.frontendModel || cfg.defaults.chatModel)} · Tasks ${shortModel(cfg.defaults.taskModel)}`,
     profile: profile ? `${shortModel(profileRef)} · ${profile.strategy} · ${profile.nativeTools ? "native tools" : "text tools"}` : "How Syph runs each model",
     approvals: `YOLO ${onOff(cfg.approval.yolo)} · Terminal ${cfg.approval.terminal === "auto" ? "auto" : "asks"} · YOLO for Tasks ${onOff(cfg.approval.yoloTasks)}`,
@@ -183,6 +185,23 @@ export function SettingsView({ section, item }: { section?: string; item?: strin
                 )}
               </div>
               <span className={`conn ${cfg.hasGeminiKey ? "" : "off"}`}>{cfg.hasGeminiKey ? "● Key set" : "○ No key"}</span>
+            </div>
+          </div>
+          <div className="card">
+            <div className="provider">
+              <div className="pi"><Bot size={20} /></div>
+              <div>
+                <h3>ChatGPT subscription</h3>
+                <p>GPT-6.2 Astra, GPT-6.2 Sol and the other Codex models with your ChatGPT Plus or Pro plan, no API key. Pick them as <code>chatgpt:gpt-6.2-astra</code>.</p>
+                <ChatGptConnect onChange={refresh} />
+                {cfg.hasChatGpt && <UsageCard provider="chatgpt" />}
+                {cfg.hasChatGpt && (cfg.defaults.chatModel !== CHATGPT_DEFAULT || cfg.defaults.taskModel !== CHATGPT_DEFAULT) && (
+                  <button className="btn ghost sm" style={{ marginTop: 10 }} onClick={() => patch({ defaults: { ...cfg.defaults, chatModel: CHATGPT_DEFAULT, taskModel: CHATGPT_DEFAULT } })}>
+                    Use GPT-6.2 Sol for chats and tasks
+                  </button>
+                )}
+              </div>
+              <span className={`conn ${cfg.hasChatGpt ? "" : "off"}`}>{cfg.hasChatGpt ? "● Signed in" : "○ Not signed in"}</span>
             </div>
           </div>
           {[["ollama", "Ollama", "Local models on this machine or your network.", <Cpu size={20} />], ["lmstudio", "OpenAI-compatible", "LM Studio, llama.cpp, vLLM or any /v1 endpoint.", <Server size={20} />]].map(([name, title, desc, icon]) => (

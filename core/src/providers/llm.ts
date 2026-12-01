@@ -4,6 +4,7 @@ import type { Home } from "../home.ts";
 import type { ChatMessage, ToolCall } from "../types.ts";
 import { readJson, today, writeJson } from "../util.ts";
 import { asCreditsError, httpTransport, type CompletionRequest, type CompletionResult, type Transport } from "./client.ts";
+import { chatGptTransport } from "./chatgpt.ts";
 import { geminiPricing, getProfile, resolveModel } from "./models.ts";
 import { recordGeminiUsage } from "./usage.ts";
 
@@ -81,7 +82,9 @@ export async function complete(home: Home, call: LlmCall): Promise<LlmResult> {
     transportOverride ??
     (resolved.provider === "mock"
       ? mockModels.get(resolved.model) ?? (() => Promise.reject(new Error(`No mock model "${resolved.model}"`)))
-      : httpTransport);
+      : resolved.provider === "chatgpt"
+        ? chatGptTransport(home)
+        : httpTransport);
 
   const req: CompletionRequest = {
     baseUrl: resolved.baseUrl,

@@ -2,6 +2,7 @@
 import type { Home } from "../home.ts";
 import type { ModelProfile, SyphConfig } from "../types.ts";
 import { readJson, writeJson } from "../util.ts";
+import { CHATGPT_MODELS, hasChatGptAuth, listChatGptModels } from "./chatgpt.ts";
 
 export interface ResolvedModel {
   ref: string;
@@ -29,6 +30,7 @@ export function resolveModel(ref: string, home: Home): ResolvedModel {
   const p = config.providers.find((x) => x.name === provider);
   if (!p) throw new Error(`Unknown provider "${provider}" in model reference ${ref}`);
   const apiKey = p.apiKeyEnv ? home.env(p.apiKeyEnv) : undefined;
+  if (provider === "chatgpt" && !hasChatGptAuth(home)) throw new Error("Not signed in to ChatGPT. Sign in under Settings → Model providers → ChatGPT.");
   if (p.apiKeyEnv && !apiKey) throw new Error(`No API key for ${provider}. Set ${p.apiKeyEnv} in ${home.path(".env")} or in Settings.`);
   return { ref: `${provider}:${model}`, provider, model, baseUrl: p.baseUrl, apiKey };
 }
@@ -92,19 +94,21 @@ export function getProfile(home: Home, ref: string): ModelProfile {
   const gPrice = isGemini ? geminiPricing(gModel) : undefined;
   const guess: ModelProfile = {
     id: ref,
-    contextWindow: local ? 8192 : isGemini ? 1_048_576 : 128000,
+    contextWindow: local ? 8192 : isGemini ? 1_048_576 : /^chatgpt:/.test(ref) ? 272_000 : 128000,
     nativeTools: true,
     strategy: local ? "verify" : "direct",
     fewShot: local ? 2 : 0,
     temperature: 0.3,
     ...(isGemini ? { vision: true, ...gPrice } : {}),
+    ...(/^chatgpt:/.test(ref) ? { vision: true } : {}),
   };
   const p = { ...guess, ...base, ...stored, id: ref } as ModelProfile;
   // The model's full window wins over a default or a stale saved number, unless the user chose a limit.
   const known =
     knownContextWindow(home, ref) ??
     MINIMAX_MODELS.find((m) => `minimax:${m.id}` === ref)?.contextWindow ??
-    GEMINI_MODELS.find((m) => `gemini:${m.id}` === ref)?.contextWindow;
+    GEMINI_MODELS.find((m) => `gemini:${m.id}` === ref)?.contextWindow ??
+    CHATGPT_MODELS.find((m) => `chatgpt:${m.id}` === ref)?.contextWindow;
   if (known && !p.contextWindowSet) p.contextWindow = known;
   if (isGemini && gPrice) {
     if (p.costPerMTokIn === undefined) p.costPerMTokIn = gPrice.costPerMTokIn;
@@ -123,7 +127,7 @@ export async function learnContextWindow(home: Home, ref: string): Promise<numbe
   if (known) return known;
   try {
     const { provider, model, baseUrl, apiKey } = resolveModel(ref, home);
-    if (provider === "mock") return undefined;
+    if (provider === "mock" || provider === "chatgpt") return undefined;
     const root = baseUrl.replace(/\/$/, "").replace(/\/v1$/, "");
     const t = AbortSignal.timeout(4000);
     let n: number | undefined;
@@ -178,6 +182,12 @@ export async function listModels(home: Home): Promise<ModelInfo[]> {
   await Promise.all(
     config.providers.map(async (p) => {
       try {
+        if (p.name === "chatgpt") {
+          // Signed in with a ChatGPT plan: no API key, and the model list comes from the Codex backend.
+          if (!hasChatGptAuth(home)) return;
+          for (const m of await listChatGptModels(home, p.baseUrl)) out.push({ ref: `chatgpt:${m.id}`, label: m.label, provider: p.name, contextWindow: m.contextWindow, tools: true });
+          return;
+        }
         const apiKey = p.apiKeyEnv ? home.env(p.apiKeyEnv) : undefined;
         const minimax = p.name === "minimax";
         const gemini = p.name === "gemini";

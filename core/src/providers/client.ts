@@ -72,7 +72,7 @@ export class CreditsError extends ProviderError {
 }
 
 export function providerName(provider: string) {
-  return provider === "openrouter" ? "OpenRouter" : provider === "minimax" ? "MiniMax" : provider === "gemini" ? "Google Gemini" : provider;
+  return provider === "openrouter" ? "OpenRouter" : provider === "minimax" ? "MiniMax" : provider === "gemini" ? "Google Gemini" : provider === "chatgpt" ? "ChatGPT" : provider;
 }
 
 const CREDIT_TEXT = /requires more credits|can only afford|insufficient (account )?(balance|credits?|funds|quota)|out of credits|balance (is )?(not enough|insufficient)|exceeded your current quota|payment required|usage limit (exceeded|reached)|plan limit/i;
