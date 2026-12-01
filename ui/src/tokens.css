@@ -1,0 +1,48 @@
+/* Generated from contracts/tokens/tokens.json by scripts/gen-tokens.mjs. Do not edit by hand. */
+/* Restrained, near-monochrome palette. One cool accent, used sparingly. No gradients. */
+:root {
+  --bg: #0d0d0c;
+  --surface: #151514;
+  --surface-2: #1c1c1b;
+  --surface-3: #262624;
+  --border: #2a2a28;
+  --text: #ecebe6;
+  --muted: #98978f;
+  --faint: #5c5b56;
+  --accent: #a9b8cc;
+  --accent-ink: #0d0d0c;
+  --primary: #ecebe6;
+  --primary-ink: #0d0d0c;
+  --ok: #8fb59a;
+  --warn: #d3b673;
+  --err: #d68a7f;
+  --add-bg: rgba(143, 181, 154, 0.10);
+  --del-bg: rgba(214, 138, 127, 0.10);
+  --radius: 14px;
+  --sidebar-w: 268px;
+  --font: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --mono: "Geist Mono", ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #f8f7f3;
+  --surface: #f0efea;
+  --surface-2: #e8e7e1;
+  --surface-3: #dedcd5;
+  --border: #e0ded7;
+  --text: #191917;
+  --muted: #6b6a63;
+  --faint: #a3a198;
+  --accent: #3f5573;
+  --accent-ink: #ffffff;
+  --primary: #191917;
+  --primary-ink: #f8f7f3;
+  --ok: #3e7a51;
+  --warn: #93701f;
+  --err: #a64b3f;
+  --add-bg: rgba(62, 122, 81, 0.09);
+  --del-bg: rgba(166, 75, 63, 0.09);
+  color-scheme: light;
+}

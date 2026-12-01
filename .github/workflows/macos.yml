@@ -1,0 +1,30 @@
+# The Mac app and the Swift code it shares with the iPhone app. Runs when anything they depend on changes:
+# the Swift sources, the engine they bundle, or the contract between them.
+name: Mac app
+
+on:
+  push:
+    branches: [main]
+    paths: ["apple/**", "core/**", "server/**", "contracts/**", "scripts/build-engine-mac.mjs", "scripts/demo-home.mjs", ".github/workflows/macos.yml"]
+  pull_request:
+    paths: ["apple/**", "core/**", "server/**", "contracts/**", "scripts/build-engine-mac.mjs", "scripts/demo-home.mjs", ".github/workflows/macos.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  syphkit:
+    name: SyphKit tests
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick the newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $XC"; sudo xcode-select -s "$XC"; xcodebuild -version
+      - name: swift test
+        working-directory: apple/SyphKit
+        run: swift test 2>&1 | tee test.log; test ${PIPESTATUS[0]} -eq 0

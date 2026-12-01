@@ -335,7 +335,7 @@ struct CodeBlock: View {
                 }
                 .accessibilityLabel(wrap ? "Don't wrap lines" : "Wrap lines")
                 Button {
-                    UIPasteboard.general.string = code
+                    Clipboard.copy(code)
                     Haptic.success()
                     copied = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }

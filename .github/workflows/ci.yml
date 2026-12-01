@@ -1,0 +1,87 @@
+# Checks every pull request and every push to main. The `engine` and `contracts` jobs are required by
+# the ruleset on main (see AGENTS.md), so keep their names stable.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    name: engine (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Design tokens match contracts/tokens/tokens.json
+        run: node scripts/gen-tokens.mjs --check
+      - name: Fixtures match the engine and the schemas
+        run: npm test -w server
+      - name: Fixtures are committed
+        run: git diff --exit-code -- contracts/fixtures || (echo "Run npm test and commit contracts/fixtures." && exit 1)
+      - name: Parity list
+        run: node scripts/parity.mjs >> "$GITHUB_STEP_SUMMARY"
+
+  lanes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: One lane per pull request (AGENTS.md)
+        env:
+          CROSS_LANE: ${{ contains(github.event.pull_request.labels.*.name, 'cross-lane') && '1' || '0' }}
+        run: node scripts/check-lanes.mjs "origin/${{ github.base_ref }}"
+
+  ui-smoke:
+    name: windows-ui smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w ui
+      - run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - name: Open every demo chat and page; fail on any error
+        run: node scripts/ui-smoke.mjs --shots shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-ui-screenshots
+          path: shots/

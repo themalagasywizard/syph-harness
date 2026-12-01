@@ -1,0 +1,22 @@
+[
+  {
+    "id": "c_demo_coord",
+    "title": "Website relaunch",
+    "projectId": "p_demo_site",
+    "updatedAt": "2026-11-30T13:20:00.000Z",
+    "snippet": "Build the new pricing page and check the copy."
+  },
+  {
+    "id": "c_demo_thread_page",
+    "title": "Build the pricing page",
+    "projectId": "p_demo_site",
+    "updatedAt": "2026-11-30T13:19:00.000Z"
+  },
+  {
+    "id": "c_demo_thread_copy",
+    "title": "Review the copy",
+    "projectId": "p_demo_site",
+    "updatedAt": "2026-11-30T12:23:00.000Z",
+    "snippet": "Review the copy on the pricing page."
+  }
+]

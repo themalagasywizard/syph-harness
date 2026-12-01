@@ -1,0 +1,21 @@
+{
+  "id": "p_demo_site",
+  "name": "Website relaunch",
+  "description": "New marketing site and pricing page",
+  "color": "#a9b8cc",
+  "createdAt": "2026-11-30T09:00:00.000Z",
+  "updatedAt": "2026-11-30T14:00:00.000Z",
+  "coordinatorChatId": "c_demo_coord",
+  "coordinatorWake": true,
+  "folder": "/Users/demo/.syph/projects/p_demo_site/files",
+  "instructions": "Keep the copy short. Use the brand colours.",
+  "files": [
+    "pricing.html"
+  ],
+  "chats": [],
+  "tasks": [],
+  "spend": {
+    "today": 0,
+    "total": 0
+  }
+}

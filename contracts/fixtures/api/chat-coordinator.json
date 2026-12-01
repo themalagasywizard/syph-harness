@@ -1,0 +1,47 @@
+{
+  "createdAt": "2026-11-30T12:20:00.000Z",
+  "updatedAt": "2026-11-30T13:20:00.000Z",
+  "model": "openrouter:deepseek/deepseek-chat-v3.1",
+  "id": "c_demo_coord",
+  "title": "Website relaunch",
+  "projectId": "p_demo_site",
+  "role": "coordinator",
+  "turns": [
+    {
+      "id": "t1",
+      "role": "user",
+      "content": "Build the new pricing page and check the copy.",
+      "createdAt": "2026-11-30T12:20:00.000Z"
+    },
+    {
+      "id": "t2",
+      "role": "assistant",
+      "model": "openrouter:deepseek/deepseek-chat-v3.1",
+      "createdAt": "2026-11-30T12:21:00.000Z",
+      "content": "I started two threads: one builds the page, one reviews the copy."
+    },
+    {
+      "id": "t3",
+      "role": "assistant",
+      "model": "openrouter:deepseek/deepseek-chat-v3.1",
+      "createdAt": "2026-11-30T13:20:00.000Z",
+      "auto": true,
+      "content": "The pricing page is ready for review.",
+      "threadUpdate": {
+        "threadId": "c_demo_thread_page",
+        "title": "Build the pricing page",
+        "state": "review_ready",
+        "summary": "Wrote pricing.html with three plans.",
+        "costUsd": 0.04,
+        "filesChanged": 1
+      }
+    }
+  ],
+  "running": false,
+  "progress": {
+    "done": [],
+    "decisions": [],
+    "deadEnds": [],
+    "blocked": []
+  }
+}

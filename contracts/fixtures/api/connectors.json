@@ -1,0 +1,59 @@
+[
+  {
+    "id": "google",
+    "name": "Google Workspace",
+    "description": "Gmail, Drive, Docs, Sheets, Slides, Calendar, Contacts and Tasks with one Google sign-in.",
+    "icon": "google",
+    "auth": "oauth2",
+    "builtin": true,
+    "createdBy": "syph",
+    "enabled": true,
+    "state": "needs_setup",
+    "multiAccount": true,
+    "fields": [
+      {
+        "key": "clientId",
+        "label": "Client ID",
+        "required": true,
+        "placeholder": "1234…apps.googleusercontent.com",
+        "help": "From Google Cloud → Clients → Desktop app.",
+        "set": false
+      },
+      {
+        "key": "clientSecret",
+        "label": "Client secret",
+        "secret": true,
+        "required": true,
+        "placeholder": "GOCSPX-…",
+        "set": false
+      }
+    ],
+    "tools": [],
+    "setup": "Google needs a free \"OAuth client\" from your own Google Cloud project before any app can sign in for you. It takes about five minutes, once.\n\n1. Open [Google Cloud Console](https://console.cloud.google.com/projectcreate) and create a project (any name, e.g. \"Syph\").\n2. [Turn on the Google APIs](https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com,drive.googleapis.com,docs.googleapis.com,sheets.googleapis.com,slides.googleapis.com,calendar-json.googleapis.com,people.googleapis.com,tasks.googleapis.com) Syph uses (Gmail, Drive, Docs, Sheets, Slides, Calendar, People, Tasks) for that project.\n3. Open [Google Auth platform → Branding](https://console.cloud.google.com/auth/branding), fill in an app name and your email, and choose **External**.\n4. Under [Audience](https://console.cloud.google.com/auth/audience), press **Publish app** so your sign-in doesn't expire after 7 days. (Unverified is fine for your own use; Google shows a warning screen you can click through.) If you keep it in Testing, add your Google address as a test user.\n5. Under [Clients](https://console.cloud.google.com/auth/clients), press **Create client**, choose **Desktop app**, and copy the **Client ID** and **Client secret** here.\n6. Press **Sign in with Google** and allow access.\n\nTo use more than one Google account (say a personal and a work Gmail), press **Add another account** and pick the other account. The same client works for all of them; if your app is still in Testing, add each address as a test user."
+  },
+  {
+    "id": "github",
+    "name": "GitHub",
+    "description": "Your repositories: clone, commit, pull and push, pull requests, issues, Actions and the whole GitHub API.",
+    "icon": "github",
+    "auth": "apiKey",
+    "builtin": true,
+    "createdBy": "syph",
+    "enabled": true,
+    "state": "needs_setup",
+    "multiAccount": false,
+    "fields": [
+      {
+        "key": "apiKey",
+        "label": "Personal access token",
+        "secret": true,
+        "required": true,
+        "placeholder": "ghp_… or github_pat_…",
+        "help": "From GitHub → Settings → Developer settings → Personal access tokens.",
+        "set": false
+      }
+    ],
+    "tools": [],
+    "setup": "GitHub signs Syph in with a personal access token. It takes a minute, once.\n\n1. Open [New token (classic)](https://github.com/settings/tokens/new?scopes=repo,workflow,read:org,read:user,user:email&description=Syph) on GitHub. The link ticks the scopes Syph needs: **repo**, **workflow**, **read:org**, **read:user** and **user:email**.\n2. Pick an expiration (or *No expiration* for your own computer) and press **Generate token**.\n3. Copy the token (it starts with `ghp_`) and paste it here.\n\nA [fine-grained token](https://github.com/settings/personal-access-tokens/new) works too: give it the repositories you want and *Read and write* on Contents, Pull requests, Issues and Workflows.\n\nThe token stays on this computer in Syph's secrets folder. Git uses it only for github.com, and it is never written into a repository's settings."
+  }
+]

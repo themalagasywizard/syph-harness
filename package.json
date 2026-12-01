@@ -13,10 +13,11 @@
     "dev": "node scripts/dev.mjs",
     "start": "npm run build -w ui && npm start -w server",
     "desktop": "npm run build -w ui && npm start -w @syph/desktop",
-    "test": "npm test -w core",
+    "test": "npm test -w core && npm test -w server",
     "typecheck": "tsc -p core --noEmit && tsc -p server --noEmit && tsc -p ui --noEmit",
     "syph": "tsx server/src/cli.ts",
-    "dist": "npm run build -w ui && node scripts/build-app.mjs && npm run dist -w @syph/desktop"
+    "dist": "npm run build -w ui && node scripts/build-app.mjs && npm run dist -w @syph/desktop",
+    "fixtures": "node scripts/record-fixtures.mjs"
   },
   "engines": {
     "node": ">=22"

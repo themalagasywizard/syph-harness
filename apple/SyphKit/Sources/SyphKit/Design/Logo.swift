@@ -51,12 +51,3 @@ struct SyphMark: View {
         SyphMarkShape().fill(color, style: FillStyle(eoFill: true)).frame(width: size, height: size)
     }
 }
-
-#Preview {
-    VStack(spacing: 30) {
-        SyphMark(size: 80)
-        LivingMark(size: 60)
-    }
-    .padding()
-    .background(Palette.bg)
-}

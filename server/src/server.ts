@@ -53,6 +53,12 @@ import {
   applyPhonePush,
   phoneSnapshotChats,
   type ProviderUsage,
+  exportLink,
+  importLink,
+  markHandedOff,
+  reclaimLink,
+  handedOffReason,
+  LinkError,
 } from "@syph/core";
 
 type Handler = (req: IncomingMessage, res: ServerResponse, params: Record<string, string>, body: any) => unknown | Promise<unknown>;
@@ -375,11 +381,11 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
   });
   // A message starts a run on the server and returns at once. The run keeps going whatever
   // the window does; /stream follows it (replaying from the start), /stop ends it.
-  route("POST", "/api/chats/:id/messages", (_q, _s, p, body) => h.startChat(p.id, String(body?.text ?? ""), { model: body?.model, attachments: Array.isArray(body?.attachments) ? body.attachments : undefined, mode: body?.mode === "long" ? "long" : undefined }));
+  route("POST", "/api/chats/:id/messages", (_q, _s, p, body) => notHandedOff(p.id) && h.startChat(p.id, String(body?.text ?? ""), { model: body?.model, attachments: Array.isArray(body?.attachments) ? body.attachments : undefined, mode: body?.mode === "long" ? "long" : undefined }));
   // Files dropped or pasted into the message box, saved before the message is sent.
   route("POST", "/api/chats/:id/attachments", (_q, _s, p, body) => h.saveUpload(p.id, String(body?.name ?? ""), String(body?.data ?? "")));
   // A message sent while the chat works: the agent reads it at its next step.
-  route("POST", "/api/chats/:id/queue", (_q, _s, p, body) => h.queueMessage(p.id, String(body?.text ?? "")));
+  route("POST", "/api/chats/:id/queue", (_q, _s, p, body) => notHandedOff(p.id) && h.queueMessage(p.id, String(body?.text ?? "")));
   route("GET", "/api/search/chats", (req) => store.searchChats(home, qs(req).get("q") ?? ""));
   route("GET", "/api/contracts", () => h.ongoingContracts());
   route("GET", "/api/chats/:id/contract", (_q, _s, p) => h.progressOf(p.id));
@@ -676,6 +682,41 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
     if (result.importedChats || result.queuedRuns || result.deletedChats || Object.keys(result.projectIdMap).length) h.chatsChanged();
     return result;
   });
+
+  // ----- Session links: the phone moves a chat between this computer and another (core/src/links.ts) -----
+  const linkCall = <T>(fn: () => T): T => {
+    try {
+      return fn();
+    } catch (e) {
+      if (e instanceof LinkError) throw httpError(e.status, e.message);
+      throw e;
+    }
+  };
+  route("GET", "/api/link/export", (req) => {
+    const chatId = qs(req).get("chatId") ?? "";
+    const who = phone.pingInfo();
+    return linkCall(() => exportLink(home, chatId, { serverId: who.serverId, computer: who.computer }, (id) => h.isLive(id)));
+  });
+  route("POST", "/api/link/import", (_q, _s, _p, body) => {
+    const r = linkCall(() => importLink(home, body, (id) => h.isLive(id)));
+    h.chatsChanged();
+    return r;
+  });
+  route("POST", "/api/link/handed-off", (_q, _s, _p, body) => {
+    const r = linkCall(() => markHandedOff(home, body?.linkId, body?.to));
+    h.chatsChanged();
+    return r;
+  });
+  route("POST", "/api/link/reclaim", (_q, _s, _p, body) => {
+    const r = linkCall(() => reclaimLink(home, String(body?.chatId ?? "")));
+    h.chatsChanged();
+    return r;
+  });
+  function notHandedOff(chatId: string) {
+    const why = handedOffReason(home, chatId);
+    if (why) throw httpError(409, why);
+    return true;
+  }
 
   const uiDir = opts.uiDir ?? UI_DIST;
   // Routes a phone may not call: managing phones, and opening things on this computer's screen.

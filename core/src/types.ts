@@ -258,6 +258,8 @@ export interface Project {
   coordinatorWake?: boolean;
   /** A project made on the iPhone app while it had no computer: its id there, so a repeated sync finds it. */
   phoneId?: string;
+  /** The same project on another computer, linked through the phone (see links.ts). */
+  linkId?: string;
 }
 
 /** Where a thread is: running, waiting for the user, finished with work to look at, and so on. */
@@ -284,6 +286,19 @@ export interface RepoLink {
   path: string;
   connector?: string;
   connectedAt: string;
+}
+
+/** A chat linked with its copy on another computer. Only the active copy takes new messages. */
+export interface ChatLink {
+  linkId: string;
+  /** Turns the chat had at its last move. */
+  revision: number;
+  state: "active" | "handed_off";
+  /** The computer it now continues on, when handed off. */
+  handedOffTo?: string;
+  handedOffAt?: string;
+  /** The computer it came from. */
+  origin?: string;
 }
 
 export interface ChatRecord {
@@ -332,6 +347,8 @@ export interface ChatRecord {
   wakes?: string[];
   /** A chat started on the iPhone app while it had no computer: its id there, so a repeated sync updates the same chat. */
   phoneId?: string;
+  /** This chat also lives on another computer: the phone moves it between them (see links.ts). */
+  link?: ChatLink;
 }
 
 export interface Turn {

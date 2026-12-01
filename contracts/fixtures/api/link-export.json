@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "linkId": "lnk_demo",
+  "revision": 2,
+  "origin": {
+    "serverId": "srv_demo0000000000",
+    "computer": "Demo Mac",
+    "chatId": "c_demo_hello"
+  },
+  "chat": {
+    "title": "Summarise the market notes",
+    "model": "openrouter:deepseek/deepseek-chat-v3.1",
+    "turns": [
+      {
+        "id": "t1",
+        "role": "user",
+        "content": "Summarise market-notes.md and put the prices in a table.",
+        "createdAt": "2026-11-30T10:00:00.000Z"
+      },
+      {
+        "id": "t2",
+        "role": "assistant",
+        "model": "openrouter:deepseek/deepseek-chat-v3.1",
+        "runId": "r_demo_1",
+        "createdAt": "2026-11-30T10:01:00.000Z",
+        "durationMs": 18400,
+        "content": "Here is the summary of **market-notes.md**:\n\n- Three competitors ship a desktop app.\n- None of them runs agents locally.\n\n| Plan | Monthly |\n| --- | --- |\n| Free | $0 |\n| Pro | $12 |\n| Team | $30 |\n\n```bash\ncat prices.csv\n```",
+        "toolCalls": [
+          {
+            "id": "tc1",
+            "name": "read_file",
+            "args": {
+              "path": "market-notes.md"
+            },
+            "result": "# Market notes …",
+            "ok": true,
+            "ms": 12
+          },
+          {
+            "id": "tc2",
+            "name": "read_file",
+            "args": {
+              "path": "prices.csv"
+            },
+            "result": "plan,monthly …",
+            "ok": true,
+            "ms": 9
+          }
+        ],
+        "plan": [
+          {
+            "text": "Read the notes",
+            "status": "done"
+          },
+          {
+            "text": "Read the prices",
+            "status": "done"
+          },
+          {
+            "text": "Write the summary",
+            "status": "done"
+          }
+        ],
+        "files": [
+          {
+            "path": "/Users/demo/.syph/workspace/market-notes.md",
+            "name": "market-notes.md",
+            "action": "modified",
+            "size": 96,
+            "rel": "market-notes.md",
+            "final": true
+          }
+        ],
+        "usage": {
+          "promptTokens": 4200,
+          "completionTokens": 310,
+          "costUsd": 0.0012
+        }
+      }
+    ]
+  },
+  "exportedAt": "2026-12-01T00:00:00.000Z"
+}

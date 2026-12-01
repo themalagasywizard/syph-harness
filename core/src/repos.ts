@@ -312,6 +312,31 @@ function destructive(args: string[]): string | null {
   return null;
 }
 
+/** Syph's own source repository. Changes to it go through a branch and a pull request, never straight to main. */
+export function isHarnessRepo(url: string) {
+  return /github\.com[/:][^/]+\/syph-harness(\.git)?\/?$/i.test(url.trim());
+}
+
+/**
+ * The branch a push would update on the remote: the destination of an explicit refspec
+ * (`main`, `HEAD:main`, `refs/heads/main`), else the branch that is checked out.
+ */
+export function pushTargets(rest: string[], current: string): string[] {
+  const positional = rest.filter((a) => !a.startsWith("-"));
+  const specs = positional.slice(1);
+  if (rest.some((a) => a === "--all" || a === "--mirror")) return ["*"];
+  if (!specs.length) return [current];
+  return specs.map((s) => s.replace(/^\+/, "").split(":").pop()!.replace(/^refs\/heads\//, "")).map((b) => (b === "HEAD" ? current : b));
+}
+
+/** Why this push may not run, or null. Pushes to main or master of Syph's own repo are refused, even in YOLO mode. */
+export function harnessPushBlocked(url: string, targets: string[]): string | null {
+  if (!isHarnessRepo(url)) return null;
+  const hit = targets.find((b) => b === "*" || b === "main" || b === "master");
+  if (!hit) return null;
+  return "Pushing to main of Syph's own repository isn't allowed. Push a branch (git switch -c <name>, then git push -u origin <name>) and open a pull request with github_pr_create, so the change is reviewed before it reaches everyone.";
+}
+
 function configAllowed(rest: string[]) {
   // Reading config is fine; writing it is limited to identity and harmless settings.
   if (rest.some((a) => ["--get", "--get-all", "--list", "-l", "--get-regexp", "--show-origin"].includes(a))) return true;
@@ -390,6 +415,13 @@ export function repoTools(host: RepoHost): Tool[] {
       if (cmd === "config" && !configAllowed(rest)) throw new Error("The git tool only reads config, or sets user.name, user.email and a few pull/push/branch settings.");
       const r = pickRepo(ctx, repo);
       if (!existsSync(join(r.path, ".git"))) throw new Error(`${r.path} isn't there any more. Clone it again with github_clone.`);
+      if (cmd === "push") {
+        const remote = rest.filter((a) => !a.startsWith("-"))[0] ?? "origin";
+        const remoteUrl = await git(r.path, ["remote", "get-url", remote]).then((x) => x.stdout.trim()).catch(() => r.url);
+        const current = await git(r.path, ["rev-parse", "--abbrev-ref", "HEAD"]).then((x) => x.stdout.trim()).catch(() => "");
+        const blocked = harnessPushBlocked(remoteUrl || r.url, pushTargets(rest, current)) ?? harnessPushBlocked(r.url, pushTargets(rest, current));
+        if (blocked) throw new Error(blocked);
+      }
       const token = r.connector === "github" || r.url.startsWith("https://github.com/") ? await host.token() : null;
       // Commits need an author: use the repo's or git's own setting, else the GitHub account.
       let identity: { name: string; email: string } | null = null;

@@ -1,58 +1,120 @@
 import SwiftUI
+import CoreText
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
-// Syph's iOS design language: near-black canvas, soft elevated cards, one cool accent,
-// flat surfaces and the bundled Instrument Serif for titles, matching the desktop app.
+// Syph's design language, shared by the iPhone and Mac apps: near-black canvas, flat surfaces, one cool
+// accent and Instrument Serif for titles, matching the Windows app. Colours come from the design tokens
+// (contracts/tokens/tokens.json, generated into Tokens.swift), so all three apps stay the same.
 
 extension Color {
-    init(hex: String) {
+    init(hex: String, opacity: Double = 1) {
         var s = hex.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
         if s.count == 3 { s = s.map { "\($0)\($0)" }.joined() }
         let v = UInt64(s, radix: 16) ?? 0x888888
-        self.init(.sRGB, red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255, opacity: 1)
+        self.init(.sRGB, red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255, opacity: opacity)
     }
 
     /// A colour that switches with the interface style.
-    static func dynamic(_ dark: String, _ light: String) -> Color {
-        Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(Color(hex: dark)) : UIColor(Color(hex: light)) })
+    static func dynamic(_ dark: String, _ light: String, darkOpacity: Double = 1, lightOpacity: Double = 1) -> Color {
+        #if canImport(UIKit)
+        return Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(Color(hex: dark, opacity: darkOpacity)) : UIColor(Color(hex: light, opacity: lightOpacity)) })
+        #else
+        return Color(NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return NSColor(Color(hex: isDark ? dark : light, opacity: isDark ? darkOpacity : lightOpacity))
+        })
+        #endif
+    }
+
+    /// A design token in both themes.
+    init(token t: TokenColor) {
+        self = Color.dynamic(t.dark, t.light, darkOpacity: t.darkAlpha, lightOpacity: t.lightAlpha)
     }
 }
 
 enum Palette {
     // The desktop's palette (ui/src/styles.css): restrained, near-monochrome, one cool accent, no gradients.
-    static let bg = Color.dynamic("#0D0D0C", "#F8F7F3")
-    static let surface = Color.dynamic("#151514", "#F0EFEA")
-    static let surface2 = Color.dynamic("#1C1C1B", "#E8E7E1")
-    static let surface3 = Color.dynamic("#262624", "#DEDCD5")
-    static let stroke = Color.dynamic("#2A2A28", "#E0DED7")
-    static let text = Color.dynamic("#ECEBE6", "#191917")
-    static let muted = Color.dynamic("#98978F", "#5E5D57")
-    // At least 4.5:1 on the background in both themes, so small print stays readable.
-    static let faint = Color.dynamic("#84837C", "#706F68")
-    static let accent = Color.dynamic("#A9B8CC", "#3F5573")
+    static let bg = Color(token: Tokens.Color.bg)
+    static let surface = Color(token: Tokens.Color.surface)
+    static let surface2 = Color(token: Tokens.Color.surface2)
+    static let surface3 = Color(token: Tokens.Color.surface3)
+    static let stroke = Color(token: Tokens.Color.border)
+    static let text = Color(token: Tokens.Color.text)
+    #if os(iOS)
+    // At least 4.5:1 on the background in both themes, so small print stays readable on a phone.
+    static let muted = Color(token: Tokens.Phone.muted)
+    static let faint = Color(token: Tokens.Phone.faint)
+    #else
+    static let muted = Color(token: Tokens.Color.muted)
+    static let faint = Color(token: Tokens.Color.faint)
+    #endif
+    static let accent = Color(token: Tokens.Color.accent)
+    static let accentInk = Color(token: Tokens.Color.accentInk)
+    static let primary = Color(token: Tokens.Color.primary)
+    static let primaryInk = Color(token: Tokens.Color.primaryInk)
     /// Kept for older call sites; the desktop has a single accent.
     static let accent2 = accent
-    static let ok = Color.dynamic("#8FB59A", "#3E7A51")
-    static let warn = Color.dynamic("#D3B673", "#93701F")
-    static let err = Color.dynamic("#D68A7F", "#A64B3F")
-    static let addBg = Color.dynamic("#8FB59A", "#3E7A51").opacity(0.10)
-    static let delBg = Color.dynamic("#D68A7F", "#A64B3F").opacity(0.10)
+    static let ok = Color(token: Tokens.Color.ok)
+    static let warn = Color(token: Tokens.Color.warn)
+    static let err = Color(token: Tokens.Color.err)
+    static let addBg = Color(token: Tokens.Color.addBg)
+    static let delBg = Color(token: Tokens.Color.delBg)
 
     /// Flat, like the desktop. Kept as a gradient type so existing fills and strokes still compile.
     static let accentGradient = LinearGradient(colors: [accent, accent], startPoint: .top, endPoint: .bottom)
 }
 
-/// The desktop's display serif (Instrument Serif), bundled with the app.
+/// The desktop's fonts: Instrument Serif for titles, Geist for text, Geist Mono for code (bundled with each app).
 extension Font {
     static func serif(_ size: CGFloat, relativeTo style: Font.TextStyle = .largeTitle) -> Font {
-        .custom("InstrumentSerif-Regular", size: size, relativeTo: style)
+        .custom(Tokens.Font.serif, size: size, relativeTo: style)
+    }
+    static func sans(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .custom(Tokens.Font.sansFamily, size: size).weight(weight)
+    }
+    static func mono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .custom(Tokens.Font.monoFamily, size: size).weight(weight)
     }
 }
 
+/// Fonts that ship inside the app bundle, registered once at launch.
+enum BundledFonts {
+    static func register(in bundle: Bundle = .main) {
+        let urls = ["ttf", "otf"].flatMap { bundle.urls(forResourcesWithExtension: $0, subdirectory: nil) ?? [] }
+        guard !urls.isEmpty else { return }
+        CTFontManagerRegisterFontURLs(urls as CFArray, .process, true, nil)
+    }
+}
+
+/// Light taps on the iPhone; nothing on the Mac, where buttons give their own feedback.
 enum Haptic {
+    #if os(iOS)
     static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
     static func soft() { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
     static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
     static func warning() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+    #else
+    static func tap() {}
+    static func soft() {}
+    static func success() { NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now) }
+    static func warning() { NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) }
+    #endif
+}
+
+/// The system clipboard on either platform.
+enum Clipboard {
+    static func copy(_ text: String) {
+        #if canImport(UIKit)
+        UIPasteboard.general.string = text
+        #else
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #endif
+    }
 }
 
 // MARK: - Backdrop

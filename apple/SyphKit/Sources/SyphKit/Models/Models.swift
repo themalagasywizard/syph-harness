@@ -236,6 +236,8 @@ struct ChatSummary: Codable, Identifiable, Hashable, Sendable {
     var pinned: Bool?
     /// Set on every run of a scheduled task ("task-<id>").
     var progressKey: String?
+    /// Also lives on another computer, moved there through the phone.
+    var link: ChatLink?
 
     /// Started by a scheduled task, in a project or not.
     var isTask: Bool { origin == "task" || (progressKey?.hasPrefix("task-") ?? false) }
@@ -255,6 +257,11 @@ struct Chat: Codable, Identifiable, Hashable, Sendable {
     var parentId: String?
     var threadState: String?
     var pinned: Bool?
+    /// Also lives on another computer, moved there through the phone.
+    var link: ChatLink?
+
+    /// Continued on another computer: read-only here until taken back.
+    var handedOff: Bool { link?.state == "handed_off" }
 }
 
 // MARK: - Repos & GitHub

@@ -1,0 +1,13 @@
+[
+  {
+    "id": "pr_demo_skill",
+    "kind": "skill",
+    "title": "Add a skill for pricing tables",
+    "reason": "Three chats this week built pricing tables by hand.",
+    "changes": [],
+    "diff": "--- a/skills/pricing-table/SKILL.md\n+++ b/skills/pricing-table/SKILL.md\n@@\n+# Pricing table\n+Build a table with one column per plan.\n",
+    "source": "reflector",
+    "status": "pending",
+    "createdAt": "2026-11-30T13:40:00.000Z"
+  }
+]

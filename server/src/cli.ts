@@ -1,8 +1,9 @@
 #!/usr/bin/env -S npx tsx
-// syph serve | chat "<message>" | eval [model] | evolve [model] | cost [days] | export | home
+// syph serve | chat "<message>" | eval [model] | evolve [model] | cost [days] | export | home | demo-home <dir>
 import { costReport, formatCostReport, formatRunBreakdown, Harness, isCostCase, listCases, runBreakdown, runSuite, store } from "@syph/core";
 import { createApp } from "./server.ts";
 import { loadAppEnv } from "./env.ts";
+import { seedDemoHome } from "./demo-home.ts";
 
 loadAppEnv();
 
@@ -16,6 +17,13 @@ const homeDir = flag("home");
 const port = Number(flag("port") ?? process.env.SYPH_PORT ?? 7337);
 
 async function main() {
+  if (cmd === "demo-home") {
+    // A data folder with demo projects, chats and tasks, for tests and screenshots.
+    const dir = args[0] ?? homeDir;
+    if (!dir) throw new Error("Usage: syph demo-home <dir>");
+    console.log(seedDemoHome(dir).root);
+    return;
+  }
   const h = await new Harness(homeDir).init({ scheduler: cmd === "serve" });
   switch (cmd) {
     case "serve": {
@@ -103,7 +111,7 @@ async function main() {
       break;
     }
     default:
-      console.log("Usage: syph [serve|chat <text>|eval [model]|evolve [model]|cost [days] [--run <id|latest>] [--eval]|export|home] [--home <dir>] [--port <n>] [--model <ref>]");
+      console.log("Usage: syph [serve|chat <text>|eval [model]|evolve [model]|cost [days] [--run <id|latest>] [--eval]|export|home|demo-home <dir>] [--home <dir>] [--port <n>] [--model <ref>]");
   }
   await h.close();
 }

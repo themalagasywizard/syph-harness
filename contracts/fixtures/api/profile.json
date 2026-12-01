@@ -1,0 +1,8 @@
+{
+  "id": "openrouter:deepseek/deepseek-chat-v3.1",
+  "contextWindow": 32000,
+  "nativeTools": true,
+  "strategy": "direct",
+  "fewShot": 0,
+  "temperature": 0.3
+}

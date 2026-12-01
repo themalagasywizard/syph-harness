@@ -94,6 +94,26 @@ final class RemoteBackend: SyphBackend, @unchecked Sendable {
         return data
     }
 
+    /// A request with a raw JSON body, returning the raw answer (session links carry bundles untouched).
+    func raw(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
+        var req = URLRequest(url: url(path))
+        req.httpMethod = method
+        req.timeoutInterval = 60
+        authorize(&req)
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "content-type")
+            req.httpBody = body
+        }
+        let data: Data, res: URLResponse
+        do { (data, res) = try await session.data(for: req) }
+        catch { throw SyphError(message: "Can't reach Syph at \(base.host() ?? base.absoluteString). Check it's running on your computer.") }
+        if let http = res as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            let msg = (try? Self.decoder.decode([String: String].self, from: data))?["error"] ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
+            throw SyphError(message: msg)
+        }
+        return data
+    }
+
     private func get<T: Decodable>(_ path: String, as: T.Type = T.self) async throws -> T {
         try decode(await send("GET", path))
     }

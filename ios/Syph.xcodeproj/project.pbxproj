@@ -16,6 +16,12 @@
 			path = Syph;
 			sourceTree = "<group>";
 		};
+		A10000000000000000000016 /* SyphKit */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			name = SyphKit;
+			path = ../apple/SyphKit/Sources/SyphKit;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -33,6 +39,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000002 /* Syph */,
+				A10000000000000000000016 /* SyphKit */,
 				A10000000000000000000005 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -62,6 +69,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000002 /* Syph */,
+				A10000000000000000000016 /* SyphKit */,
 			);
 			name = Syph;
 			packageProductDependencies = (

@@ -1,0 +1,144 @@
+{
+  "$comment": "Routes the Apple apps call, the schema each answer must match, and the fixture recorded from the demo data folder. `:id` style parameters are filled from the demo ids (server/src/demo-home.ts).",
+  "routes": [
+    {
+      "name": "state",
+      "get": "/api/state",
+      "schema": "AppState"
+    },
+    {
+      "name": "models",
+      "get": "/api/models",
+      "schema": "ModelInfo",
+      "array": true
+    },
+    {
+      "name": "chat",
+      "get": "/api/chats/c_demo_hello",
+      "schema": "Chat"
+    },
+    {
+      "name": "chat-question",
+      "get": "/api/chats/c_demo_question",
+      "schema": "Chat"
+    },
+    {
+      "name": "chat-credit",
+      "get": "/api/chats/c_demo_credit",
+      "schema": "Chat"
+    },
+    {
+      "name": "chat-coordinator",
+      "get": "/api/chats/c_demo_coord",
+      "schema": "Chat"
+    },
+    {
+      "name": "project",
+      "get": "/api/projects/p_demo_site",
+      "schema": "ProjectDetail"
+    },
+    {
+      "name": "project-threads",
+      "get": "/api/projects/p_demo_site/threads",
+      "schema": "ProjectThreads"
+    },
+    {
+      "name": "tasks",
+      "get": "/api/tasks",
+      "schema": "SyphTask",
+      "array": true
+    },
+    {
+      "name": "proposals",
+      "get": "/api/proposals",
+      "schema": "Proposal",
+      "array": true
+    },
+    {
+      "name": "evals",
+      "get": "/api/evals",
+      "schema": "EvalsResponse"
+    },
+    {
+      "name": "jobs",
+      "get": "/api/jobs",
+      "schema": "Job",
+      "array": true
+    },
+    {
+      "name": "connectors",
+      "get": "/api/connectors",
+      "schema": "Connector",
+      "array": true
+    },
+    {
+      "name": "chat-files",
+      "get": "/api/chats/c_demo_hello/files",
+      "schema": "FileRef",
+      "array": true
+    },
+    {
+      "name": "github",
+      "get": "/api/github",
+      "schema": "GithubState"
+    },
+    {
+      "name": "repos",
+      "get": "/api/repos?projectId=p_demo_site",
+      "schema": "RepoStatus",
+      "array": true
+    },
+    {
+      "name": "ui",
+      "get": "/api/ui",
+      "schema": "UiState"
+    },
+    {
+      "name": "skills",
+      "get": "/api/skills",
+      "schema": "SkillsResponse"
+    },
+    {
+      "name": "key-openrouter",
+      "get": "/api/keys/openrouter",
+      "schema": "KeyStatus"
+    },
+    {
+      "name": "folders",
+      "get": "/api/folders?projectId=p_demo_site",
+      "schema": "FolderLink",
+      "array": true
+    },
+    {
+      "name": "terminal",
+      "get": "/api/chats/c_demo_hello/terminal",
+      "schema": "TerminalState"
+    },
+    {
+      "name": "search",
+      "get": "/api/search/chats?q=pricing",
+      "schema": "ChatHit",
+      "array": true
+    },
+    {
+      "name": "profile",
+      "get": "/api/profiles/openrouter%3Adeepseek%2Fdeepseek-chat-v3.1",
+      "schema": "Profile"
+    },
+    {
+      "name": "ping",
+      "get": "/api/ping",
+      "schema": "PingResult"
+    },
+    {
+      "name": "sync-snapshot",
+      "get": "/api/sync/snapshot",
+      "schema": "SyncSnapshot"
+    },
+    {
+      "name": "link-export",
+      "get": "/api/link/export?chatId=c_demo_hello",
+      "schema": "LinkBundle"
+    }
+  ]
+}

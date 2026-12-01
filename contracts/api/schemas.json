@@ -1,0 +1,1911 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "The shapes every Syph app reads from the engine's HTTP API. `required` lists what the apps cannot do without: the Swift models in apple/SyphKit and the TypeScript types in ui/src/api.ts treat everything else as optional. Changes here must be additive (AGENTS.md).",
+  "version": 1,
+  "$defs": {
+    "ToolCallView": {
+      "type": "object",
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "args": {},
+        "result": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "ms": {
+          "type": "number"
+        }
+      }
+    },
+    "UserQuestion": {
+      "type": "object",
+      "required": [
+        "question",
+        "options"
+      ],
+      "properties": {
+        "question": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kind": {
+          "type": "string"
+        },
+        "recommendedModel": {
+          "type": "string"
+        },
+        "pendingStart": {
+          "type": "boolean"
+        }
+      }
+    },
+    "TurnFailure": {
+      "type": "object",
+      "required": [
+        "kind",
+        "provider"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "affordable": {
+          "type": "number"
+        }
+      }
+    },
+    "TurnUsage": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "promptTokens": {
+          "type": "number"
+        },
+        "completionTokens": {
+          "type": "number"
+        },
+        "costUsd": {
+          "type": "number"
+        }
+      }
+    },
+    "Attachment": {
+      "type": "object",
+      "required": [
+        "name",
+        "path",
+        "kind",
+        "size"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "size": {
+          "type": "number"
+        }
+      }
+    },
+    "ThreadUpdate": {
+      "type": "object",
+      "required": [
+        "threadId",
+        "title",
+        "state",
+        "summary"
+      ],
+      "properties": {
+        "threadId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "needs": {
+          "type": "string"
+        },
+        "costUsd": {
+          "type": "number"
+        },
+        "filesChanged": {
+          "type": "integer"
+        }
+      }
+    },
+    "PlanStep": {
+      "type": "object",
+      "required": [
+        "text",
+        "status"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "in_progress",
+            "done"
+          ]
+        }
+      }
+    },
+    "FileRef": {
+      "type": "object",
+      "required": [
+        "path",
+        "name",
+        "action",
+        "size"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string"
+        },
+        "size": {
+          "type": "number"
+        },
+        "rel": {
+          "type": "string"
+        },
+        "exists": {
+          "type": "boolean"
+        },
+        "final": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Turn": {
+      "type": "object",
+      "required": [
+        "id",
+        "role",
+        "content"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "user",
+            "assistant"
+          ]
+        },
+        "content": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "toolCalls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolCallView"
+          }
+        },
+        "rating": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileRef"
+          }
+        },
+        "plan": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanStep"
+          }
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "threadUpdate": {
+          "$ref": "#/$defs/ThreadUpdate"
+        },
+        "auto": {
+          "type": "boolean"
+        },
+        "question": {
+          "$ref": "#/$defs/UserQuestion"
+        },
+        "failure": {
+          "$ref": "#/$defs/TurnFailure"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          }
+        },
+        "steering": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "stopReason": {
+          "type": "string"
+        },
+        "usage": {
+          "$ref": "#/$defs/TurnUsage"
+        }
+      }
+    },
+    "ThreadSummary": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "threadState": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "costUsd": {
+          "type": "number"
+        }
+      }
+    },
+    "ProjectThreads": {
+      "type": "object",
+      "required": [
+        "coordinatorId",
+        "threads"
+      ],
+      "properties": {
+        "coordinatorId": {
+          "type": "string"
+        },
+        "threads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ThreadSummary"
+          }
+        },
+        "coordinatorStatus": {
+          "type": "string"
+        }
+      }
+    },
+    "ChatSummary": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "threadState": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "progressKey": {
+          "type": "string"
+        },
+        "link": {
+          "$ref": "#/$defs/ChatLink"
+        }
+      }
+    },
+    "ChatLink": {
+      "type": "object",
+      "required": [
+        "linkId",
+        "revision"
+      ],
+      "properties": {
+        "linkId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "active",
+            "handed_off"
+          ]
+        },
+        "handedOffTo": {
+          "type": "string"
+        },
+        "handedOffAt": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        }
+      }
+    },
+    "RepoLink": {
+      "type": "object",
+      "required": [
+        "name",
+        "url",
+        "path"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "connector": {
+          "type": "string"
+        },
+        "connectedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "Chat": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "turns"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "turns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Turn"
+          }
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        },
+        "repos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoLink"
+          }
+        },
+        "activeRepo": {
+          "type": "string"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "role": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": "string"
+        },
+        "threadState": {
+          "type": "string"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "link": {
+          "$ref": "#/$defs/ChatLink"
+        }
+      }
+    },
+    "RepoStatus": {
+      "type": "object",
+      "required": [
+        "name",
+        "url",
+        "path",
+        "scope",
+        "exists"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "exists": {
+          "type": "boolean"
+        },
+        "connectedAt": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "dirty": {
+          "type": "integer"
+        },
+        "ahead": {
+          "type": "integer"
+        },
+        "behind": {
+          "type": "integer"
+        },
+        "upstream": {
+          "type": "string"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string"
+        }
+      }
+    },
+    "GithubState": {
+      "type": "object",
+      "required": [
+        "connected",
+        "state"
+      ],
+      "properties": {
+        "connected": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        }
+      }
+    },
+    "UiItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "file",
+        "enabled"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "spec": {
+          "type": "object"
+        },
+        "error": {
+          "type": "string"
+        }
+      }
+    },
+    "UiState": {
+      "type": "object",
+      "required": [
+        "safeMode",
+        "items"
+      ],
+      "properties": {
+        "safeMode": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UiItem"
+          }
+        }
+      }
+    },
+    "Project": {
+      "type": "object",
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        },
+        "chatCount": {
+          "type": "integer"
+        },
+        "taskCount": {
+          "type": "integer"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "repos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoLink"
+          }
+        },
+        "coordinatorChatId": {
+          "type": "string"
+        },
+        "coordinatorWake": {
+          "type": "boolean"
+        }
+      }
+    },
+    "SyphTask": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "prompt",
+        "schedule",
+        "enabled"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "schedule": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "lastRun": {
+          "type": "string"
+        },
+        "lastStatus": {
+          "type": "string"
+        },
+        "lastChatId": {
+          "type": "string"
+        },
+        "nextRun": {
+          "type": "string"
+        },
+        "scheduleText": {
+          "type": "string"
+        }
+      }
+    },
+    "ProjectSpend": {
+      "type": "object",
+      "required": [
+        "today",
+        "total"
+      ],
+      "properties": {
+        "today": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        }
+      }
+    },
+    "ProjectDetail": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "instructions",
+        "files",
+        "chats",
+        "tasks"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "instructions": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "chats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatSummary"
+          }
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SyphTask"
+          }
+        },
+        "description": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "repos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoLink"
+          }
+        },
+        "spend": {
+          "$ref": "#/$defs/ProjectSpend"
+        },
+        "coordinatorWake": {
+          "type": "boolean"
+        }
+      }
+    },
+    "GateResult": {
+      "type": "object",
+      "required": [
+        "baseline",
+        "candidate",
+        "delta",
+        "regressions",
+        "passed",
+        "notes"
+      ],
+      "properties": {
+        "baseline": {
+          "type": "number"
+        },
+        "candidate": {
+          "type": "number"
+        },
+        "delta": {
+          "type": "number"
+        },
+        "regressions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "model": {
+          "type": "string"
+        }
+      }
+    },
+    "Proposal": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "reason",
+        "diff",
+        "source",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "diff": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "gate": {
+          "$ref": "#/$defs/GateResult"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "decidedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "Job": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "status",
+        "log",
+        "startedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "log": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "startedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "EvalCase": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "heldOut": {
+          "type": "boolean"
+        }
+      }
+    },
+    "EvalSummary": {
+      "type": "object",
+      "required": [
+        "id",
+        "model",
+        "startedAt",
+        "score",
+        "heldOutScore"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        },
+        "heldOutScore": {
+          "type": "number"
+        }
+      }
+    },
+    "EvalsResponse": {
+      "type": "object",
+      "required": [
+        "cases",
+        "history"
+      ],
+      "properties": {
+        "cases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EvalCase"
+          }
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EvalSummary"
+          }
+        }
+      }
+    },
+    "ModelInfo": {
+      "type": "object",
+      "required": [
+        "ref",
+        "label",
+        "provider"
+      ],
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "contextWindow": {
+          "type": "integer"
+        },
+        "tools": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Profile": {
+      "type": "object",
+      "required": [
+        "id",
+        "contextWindow",
+        "nativeTools",
+        "strategy",
+        "fewShot"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "contextWindow": {
+          "type": "integer"
+        },
+        "nativeTools": {
+          "type": "boolean"
+        },
+        "strategy": {
+          "type": "string"
+        },
+        "fewShot": {
+          "type": "integer"
+        },
+        "temperature": {
+          "type": "number"
+        },
+        "escalateTo": {
+          "type": "string"
+        }
+      }
+    },
+    "Config": {
+      "type": "object",
+      "required": [
+        "providers",
+        "defaults",
+        "budgets",
+        "approval",
+        "evolve",
+        "killSwitch",
+        "hasOpenRouterKey"
+      ],
+      "properties": {
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "baseUrl"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "baseUrl": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "defaults": {
+          "type": "object",
+          "required": [
+            "chatModel",
+            "taskModel",
+            "reflectorModel",
+            "judgeModel"
+          ],
+          "properties": {
+            "chatModel": {
+              "type": "string"
+            },
+            "taskModel": {
+              "type": "string"
+            },
+            "reflectorModel": {
+              "type": "string"
+            },
+            "judgeModel": {
+              "type": "string"
+            },
+            "frontendModel": {
+              "type": "string"
+            },
+            "effort": {
+              "type": "string"
+            }
+          }
+        },
+        "budgets": {
+          "type": "object",
+          "required": [
+            "dailyUsd"
+          ],
+          "properties": {
+            "dailyUsd": {
+              "type": "object",
+              "required": [
+                "chat",
+                "tasks",
+                "evolve"
+              ],
+              "properties": {
+                "chat": {
+                  "type": "number"
+                },
+                "tasks": {
+                  "type": "number"
+                },
+                "evolve": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        },
+        "approval": {
+          "type": "object",
+          "required": [
+            "autoAccept"
+          ],
+          "properties": {
+            "autoAccept": {
+              "type": "object",
+              "required": [
+                "memory",
+                "skill"
+              ],
+              "properties": {
+                "memory": {
+                  "type": "boolean"
+                },
+                "skill": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "yolo": {
+              "type": "boolean"
+            },
+            "yoloTasks": {
+              "type": "boolean"
+            }
+          }
+        },
+        "evolve": {
+          "type": "object",
+          "required": [
+            "samplesPerCase"
+          ],
+          "properties": {
+            "samplesPerCase": {
+              "type": "integer"
+            },
+            "maxAttempts": {
+              "type": "integer"
+            },
+            "heldOutFraction": {
+              "type": "number"
+            }
+          }
+        },
+        "killSwitch": {
+          "type": "boolean"
+        },
+        "hasOpenRouterKey": {
+          "type": "boolean"
+        },
+        "hasMiniMaxKey": {
+          "type": "boolean"
+        },
+        "hasGeminiKey": {
+          "type": "boolean"
+        }
+      }
+    },
+    "AppState": {
+      "type": "object",
+      "required": [
+        "config",
+        "projects",
+        "chats",
+        "pendingProposals",
+        "spend",
+        "strategies",
+        "skills",
+        "extensions",
+        "mcp",
+        "homePath"
+      ],
+      "properties": {
+        "config": {
+          "$ref": "#/$defs/Config"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Project"
+          }
+        },
+        "chats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatSummary"
+          }
+        },
+        "pendingProposals": {
+          "type": "integer"
+        },
+        "spend": {
+          "type": "object",
+          "required": [
+            "chat",
+            "tasks",
+            "evolve"
+          ],
+          "properties": {
+            "chat": {
+              "type": "number"
+            },
+            "tasks": {
+              "type": "number"
+            },
+            "evolve": {
+              "type": "number"
+            }
+          }
+        },
+        "strategies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "description"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "description"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "ok",
+              "tools"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "mcp": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "tools"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "homePath": {
+          "type": "string"
+        },
+        "workspacePath": {
+          "type": "string"
+        },
+        "github": {
+          "$ref": "#/$defs/GithubState"
+        }
+      }
+    },
+    "KeyStatus": {
+      "type": "object",
+      "required": [
+        "set"
+      ],
+      "properties": {
+        "set": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "string"
+        },
+        "masked": {
+          "type": "string"
+        },
+        "check": {
+          "type": "object",
+          "required": [
+            "ok"
+          ],
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "Connector": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "description",
+        "auth",
+        "builtin",
+        "enabled",
+        "state",
+        "fields",
+        "tools"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "auth": {
+          "type": "string"
+        },
+        "builtin": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "label",
+              "set"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "set": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "description",
+              "permission"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "permission": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "icon": {
+          "type": "string"
+        },
+        "createdBy": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string"
+        },
+        "multiAccount": {
+          "type": "boolean"
+        },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "account",
+              "default",
+              "signedIn"
+            ],
+            "properties": {
+              "account": {
+                "type": "string"
+              },
+              "default": {
+                "type": "boolean"
+              },
+              "signedIn": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "setup": {
+          "type": "string"
+        }
+      }
+    },
+    "SkillsResponse": {
+      "type": "object",
+      "required": [
+        "skills"
+      ],
+      "properties": {
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "description",
+              "active",
+              "body"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "active": {
+                "type": "boolean"
+              },
+              "body": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "versions": {
+                "type": "integer"
+              },
+              "createdBy": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "FolderLink": {
+      "type": "object",
+      "required": [
+        "path",
+        "name",
+        "access",
+        "scope",
+        "exists"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "access": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "exists": {
+          "type": "boolean"
+        }
+      }
+    },
+    "TerminalState": {
+      "type": "object",
+      "required": [
+        "entries",
+        "session",
+        "mode",
+        "yolo",
+        "shell"
+      ],
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "command",
+              "cwd",
+              "shell",
+              "status",
+              "startedAt",
+              "output"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "command": {
+                "type": "string"
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "shell": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "startedAt": {
+                "type": "string"
+              },
+              "output": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "session": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "yolo": {
+          "type": "boolean"
+        },
+        "shell": {
+          "type": "string"
+        }
+      }
+    },
+    "ChatHit": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "snippet": {
+          "type": "string"
+        }
+      }
+    },
+    "PingResult": {
+      "type": "object",
+      "required": [
+        "ok",
+        "serverId",
+        "computer"
+      ],
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "serverId": {
+          "type": "string"
+        },
+        "computer": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        },
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "SyncSnapshot": {
+      "type": "object",
+      "required": [
+        "serverId",
+        "computer",
+        "syncedAt",
+        "state",
+        "chats"
+      ],
+      "properties": {
+        "serverId": {
+          "type": "string"
+        },
+        "computer": {
+          "type": "string"
+        },
+        "syncedAt": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/AppState"
+        },
+        "chats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Chat"
+          }
+        },
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "shareKeysForOffline": {
+          "type": "boolean"
+        }
+      }
+    },
+    "LinkBundle": {
+      "type": "object",
+      "required": [
+        "version",
+        "linkId",
+        "revision",
+        "origin",
+        "chat",
+        "exportedAt"
+      ],
+      "properties": {
+        "version": {
+          "type": "integer"
+        },
+        "linkId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "origin": {
+          "type": "object",
+          "required": [
+            "serverId",
+            "computer",
+            "chatId"
+          ],
+          "properties": {
+            "serverId": {
+              "type": "string"
+            },
+            "computer": {
+              "type": "string"
+            },
+            "chatId": {
+              "type": "string"
+            }
+          }
+        },
+        "chat": {
+          "type": "object",
+          "required": [
+            "title",
+            "turns"
+          ],
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "turns": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Turn"
+              }
+            },
+            "model": {
+              "type": "string"
+            }
+          }
+        },
+        "exportedAt": {
+          "type": "string"
+        },
+        "project": {
+          "type": "object",
+          "required": [
+            "linkId",
+            "name"
+          ],
+          "properties": {
+            "linkId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "instructions": {
+              "type": "string"
+            },
+            "color": {
+              "type": "string"
+            },
+            "repos": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "url"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "LinkImportResult": {
+      "type": "object",
+      "required": [
+        "ok",
+        "chatId",
+        "linkId",
+        "revision",
+        "created"
+      ],
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "chatId": {
+          "type": "string"
+        },
+        "linkId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "created": {
+          "type": "boolean"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "needsFolders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reposToClone": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "AgentEvent": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "args": {},
+        "ok": {
+          "type": "boolean"
+        },
+        "result": {
+          "type": "string"
+        },
+        "ms": {
+          "type": "number"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "reset": {
+          "type": "boolean"
+        },
+        "at": {
+          "type": "number"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileRef"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanStep"
+          }
+        },
+        "question": {
+          "$ref": "#/$defs/UserQuestion"
+        },
+        "stopReason": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

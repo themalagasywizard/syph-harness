@@ -249,13 +249,3 @@ struct CellLoader: View {
     var beat: Int = 0
     var body: some View { LivingMark(size: size, mode: mode, beat: beat, birth: false, glow: size >= 28) }
 }
-
-#Preview {
-    VStack(spacing: 30) {
-        LivingMark(size: 120, mode: .loading)
-        LivingMark(size: 60, mode: .streaming)
-        SyphMark(size: 60)
-    }
-    .padding()
-    .background(Palette.bg)
-}
