@@ -13,8 +13,11 @@ import venv
 sys.stdout.reconfigure(errors="replace")  # a console that cannot show a character prints ? instead of failing
 HERE = os.path.dirname(os.path.abspath(__file__))
 PACKAGES = ["pypdf", "pillow", "pypdfium2", "playwright"]
-BASE = os.environ.get("LOCALAPPDATA") if os.name == "nt" else os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
-VENV = os.path.join(BASE or os.path.expanduser("~"), "research-report-kit", "venv")
+# On Windows not under %LOCALAPPDATA%: the Microsoft Store Python silently redirects writes there into its own
+# sandbox, so a virtual environment created there cannot start ("No pyvenv.cfg file").
+BASE = (os.path.join(os.path.expanduser("~"), ".research-report-kit") if os.name == "nt" else
+        os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"), "research-report-kit"))
+VENV = os.path.join(BASE, "venv")
 VPY = os.path.join(VENV, "Scripts", "python.exe") if os.name == "nt" else os.path.join(VENV, "bin", "python")
 ENV = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}  # Windows consoles would choke on non-Latin text
 

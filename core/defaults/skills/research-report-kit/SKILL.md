@@ -12,7 +12,7 @@ Everything is Python 3.9 or newer, on Windows, macOS and Linux: `python` on Wind
 ## Start a report
 
 1. Copy the kit: `python "<this folder>/new_report.py" reports/<slug>/build`, run in the workspace (`cwd: "."`).
-2. Once per computer, in that folder: `python make.py --setup`. It creates a shared virtual environment (`%LOCALAPPDATA%\research-report-kit\venv` on Windows, `~/.cache/research-report-kit/venv` elsewhere), installs pypdf, Pillow, pypdfium2 and Playwright into it, and downloads Playwright's Chromium into Playwright's own cache: about 200 MB the first time. The system Python stays untouched. Run it as a background command and read it with `command_output`.
+2. Once per computer, in that folder: `python make.py --setup`. It creates a shared virtual environment (`%USERPROFILE%\.research-report-kit\venv` on Windows, `~/.cache/research-report-kit/venv` elsewhere), installs pypdf, Pillow, pypdfium2 and Playwright into it, and downloads Playwright's Chromium into Playwright's own cache: about 200 MB the first time. The system Python stays untouched. Run it as a background command and read it with `command_output`.
 3. Build the example once if you want to see the design: `python make.py` gives a 14-page sample. Then replace `report.json`, `sources.py`, `content/*.html` and the data at the end of `figures.py` with the report's own.
 4. `python make.py` downloads the fonts once (into a shared cache), builds in two passes, writes the PDF to the `output` path in `report.json`, makes proof images and runs the checks. It ends with "all checks passed", or lists each problem marked `!` and exits with 1.
 5. `python proof.py 5 12` renders file pages 5 and 12 (the cover is page 1) at 100 dpi as `proof/zoom-05.png` and `proof/zoom-12.png`.
