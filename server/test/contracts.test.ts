@@ -119,14 +119,14 @@ test("contract: a chat run streams only known events, each with its documented s
 });
 
 test("contract: a chat handed off to another computer refuses new messages here", async () => {
-  const bundle = await (await fetch(`${base}/api/link/export?chatId=${DEMO.question}`)).json();
+  const bundle: any = await (await fetch(`${base}/api/link/export?chatId=${DEMO.question}`)).json();
   const off = await fetch(`${base}/api/link/handed-off`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ linkId: bundle.linkId, to: "MacBook" }) });
   assert.equal(off.status, 200);
   const send = await fetch(`${base}/api/chats/${DEMO.question}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "hi" }) });
   assert.equal(send.status, 409);
-  assert.match((await send.json()).error, /continues on MacBook/);
+  assert.match(((await send.json()) as any).error, /continues on MacBook/);
   const back = await fetch(`${base}/api/link/reclaim`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chatId: DEMO.question }) });
   assert.equal(back.status, 200);
-  const chat = await (await fetch(`${base}/api/chats/${DEMO.question}`)).json();
+  const chat: any = await (await fetch(`${base}/api/chats/${DEMO.question}`)).json();
   assert.equal(chat.link.state, "active");
 });
