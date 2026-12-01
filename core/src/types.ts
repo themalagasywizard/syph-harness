@@ -220,6 +220,8 @@ export interface SyphConfig {
   disabledConnectors?: string[];
   /** Interface changes Syph made: ones switched off, and safe mode (hide them all). */
   ui?: { disabled?: string[]; safeMode?: boolean };
+  /** The paired iPhone app. shareKeysForOffline: send provider keys to paired phones so they can chat on their own (off unless turned on). */
+  phone?: { shareKeysForOffline?: boolean };
   toolPermissions?: Record<string, "auto" | "ask" | "deny">;
 }
 
@@ -238,6 +240,8 @@ export interface Project {
   coordinatorChatId?: string;
   /** Let the coordinator wake up and react when a thread finishes (default on). */
   coordinatorWake?: boolean;
+  /** A project made on the iPhone app while it had no computer: its id there, so a repeated sync finds it. */
+  phoneId?: string;
 }
 
 /** Where a thread is: running, waiting for the user, finished with work to look at, and so on. */
