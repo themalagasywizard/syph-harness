@@ -231,7 +231,10 @@ final class AppModel {
         }
         Task {
             await refresh()
-            if case .remote = c, connection == c, state != nil { await syncWithComputer() }
+            if case .remote = c, connection == c, state != nil {
+                await syncWithComputer()
+                await deliverPendingMoves()
+            }
         }
         listen()
     }
@@ -290,9 +293,117 @@ final class AppModel {
         if let pc = PairedComputer.load() {
             Keychain.setToken(nil, forServerId: pc.serverId)
             for u in pc.urls { Keychain.setToken(nil, for: u) }
+            PairedComputer.forget(serverId: pc.serverId)
         }
         PairedComputer.save(nil)
-        connect(.none)
+        // Another paired computer stays: switch to it instead of the welcome screen.
+        if let next = PairedComputer.all().first {
+            switchComputer(next)
+        } else {
+            connect(.none)
+        }
+    }
+
+    // MARK: Several computers, and chats that move between them
+
+    /// The computers this phone has paired with; the first is the one in use.
+    var computers: [PairedComputer] { PairedComputer.all() }
+
+    /// The other paired computers a chat here could continue on.
+    var otherComputers: [PairedComputer] {
+        guard case .remote = connection, let current = PairedComputer.load() else { return [] }
+        return PairedComputer.all().filter { $0.serverId != current.serverId }
+    }
+
+    /// Work with another paired computer: find it on the network, then connect.
+    func switchComputer(_ pc: PairedComputer) {
+        if !PhoneOutbox.load().isEmpty, let cur = PairedComputer.load(), cur.serverId != pc.serverId {
+            moveNote = "Messages from this phone are waiting for \(cur.name). Connect to it once so they run there, then switch."
+            return
+        }
+        PairedComputer.save(pc)
+        Task {
+            let tok = Keychain.resolveToken(serverId: pc.serverId, urls: pc.orderedUrls)
+            if let m = await finder.locate(pc, token: tok) {
+                var found = pc
+                found.merge((m.ping.urls ?? []).compactMap(URL.init(string:)), active: m.url)
+                PairedComputer.save(found)
+                if let tok, Keychain.token(for: m.url) == nil { Keychain.setToken(tok, for: m.url) }
+                connect(.remote(m.url))
+            } else if let u = pc.orderedUrls.first {
+                connect(.remote(u))
+            }
+        }
+    }
+
+    private static let movesKey = "syph.pendingMoves"
+    /// Chats the phone is carrying to another computer that it hasn't reached yet.
+    var pendingMoves: [PendingMove] {
+        get { UserDefaults.standard.data(forKey: Self.movesKey).flatMap { try? JSONDecoder().decode([PendingMove].self, from: $0) } ?? [] }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.movesKey) }
+    }
+    var moveNote: String?
+
+    /// Continue a chat on another computer: pack it here, mark this copy as continuing there (so only one
+    /// computer works on it), and bring it over now if that computer answers, or as soon as it does.
+    func continueOn(chatId: String, title: String, target: PairedComputer) async throws {
+        guard let source = backend as? RemoteBackend, let here = PairedComputer.load() else {
+            throw SyphError(message: "Open this chat from the computer it's on first.")
+        }
+        let bundle = try await source.exportLink(chatId: chatId)
+        let info = try JSONDecoder().decode(LinkBundle.self, from: bundle)
+        var moves = pendingMoves.filter { $0.linkId != info.linkId }
+        moves.append(PendingMove(linkId: info.linkId, title: title, fromServerId: here.serverId, fromName: here.name, toServerId: target.serverId, toName: target.name, bundle: bundle, createdAt: Date()))
+        pendingMoves = moves
+        try await source.markHandedOff(linkId: info.linkId, to: target.name)
+        Haptic.success()
+        // Bring it over now when the other computer is reachable from here.
+        let tok = Keychain.resolveToken(serverId: target.serverId, urls: target.orderedUrls)
+        if let m = await finder.locate(target, token: tok) {
+            let other = RemoteBackend(base: m.url, token: tok)
+            if let r = try? await other.importLink(bundle) {
+                pendingMoves = pendingMoves.filter { $0.linkId != info.linkId }
+                moveNote = Self.landedNote(r, on: target.name)
+                var found = target
+                found.merge((m.ping.urls ?? []).compactMap(URL.init(string:)), active: m.url)
+                PairedComputer.save(found)
+                if let tok, Keychain.token(for: m.url) == nil { Keychain.setToken(tok, for: m.url) }
+                connect(.remote(m.url))
+                try? await Task.sleep(for: .milliseconds(600))
+                openChat(r.chatId)
+                return
+            }
+        }
+        moveNote = "\(title) will continue on \(target.name). Open Syph near \(target.name) and the phone brings it over."
+        await refresh()
+    }
+
+    /// The computer just connected may be where a carried chat is going: bring it in.
+    func deliverPendingMoves() async {
+        guard let remote = backend as? RemoteBackend, let ping = try? await remote.ping() else { return }
+        for move in pendingMoves where move.toServerId == ping.serverId {
+            do {
+                let r = try await remote.importLink(move.bundle)
+                pendingMoves = pendingMoves.filter { $0.id != move.id }
+                moveNote = Self.landedNote(r, on: move.toName)
+            } catch {
+                moveNote = "Couldn't bring \(move.title) over yet: \(error.localizedDescription)"
+            }
+        }
+        await refresh()
+    }
+
+    private static func landedNote(_ r: LinkImportResult, on computer: String) -> String {
+        var note = "Continued on \(computer)."
+        if let repos = r.reposToClone, !repos.isEmpty { note += " Its project uses \(repos.count) repo\(repos.count == 1 ? "" : "s") not cloned there yet: link them from the chat." }
+        return note
+    }
+
+    /// Take a chat that continued elsewhere back to this computer.
+    func takeBack(chatId: String) async throws {
+        guard let remote = backend as? RemoteBackend else { return }
+        try await remote.reclaim(chatId: chatId)
+        await refresh()
     }
 
     func refresh() async {

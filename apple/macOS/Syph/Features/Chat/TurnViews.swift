@@ -348,7 +348,7 @@ struct FailureCard: View {
                     Button("Add credit") { NSWorkspace.shared.open(URL(string: "https://openrouter.ai/settings/credits")!) }.buttonStyle(.syph(.primary, small: true))
                 }
                 Button("Try again") { Task { await chat.retry() } }.buttonStyle(.syph(.tonal, small: true))
-                Button("Settings") { app.go(.settings(section: "models")) }.buttonStyle(.syph(.ghost, small: true))
+                Button("Settings") { app.go(.settings(section: "providers")) }.buttonStyle(.syph(.ghost, small: true))
             }
         }
     }

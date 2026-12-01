@@ -259,6 +259,26 @@ struct ConnectionCard: View {
             if !demo, let synced = Fmt.date(app.pairedComputer?.lastSyncedAt) ?? (phone ? Mirror.lastSynced : nil) {
                 Text("Last synced with your computer \(Fmt.rel(iso(synced))).").font(.footnote).foregroundStyle(Palette.muted)
             }
+            if !demo && app.computers.count > 1 {
+                // A phone paired with several computers (a PC and a Mac): pick the one to work with.
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Your computers").font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted)
+                    ForEach(app.computers, id: \.serverId) { pc in
+                        let current = app.pairedComputer?.serverId == pc.serverId && !phone
+                        Button { if !current { app.switchComputer(pc) } } label: {
+                            HStack {
+                                Image(systemName: current ? "checkmark.circle.fill" : "desktopcomputer")
+                                    .foregroundStyle(current ? Palette.ok : Palette.muted)
+                                Text(pc.name).foregroundStyle(Palette.text)
+                                Spacer()
+                                if !current { Text("Switch").font(.footnote.weight(.semibold)).foregroundStyle(Palette.accent) }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Text("Open a chat and use Continue on (in the + menu) to carry it to another computer.").font(.caption).foregroundStyle(Palette.faint)
+                }
+            }
             HStack(spacing: 10) {
                 if phone && app.pairedServer != nil {
                     Button { Task { await app.reconnectNow() } } label: {
@@ -267,7 +287,7 @@ struct ConnectionCard: View {
                     .buttonStyle(.primaryCompact)
                     .disabled(app.syncing)
                 } else {
-                    Button { showConnect = true } label: { Label(demo || phone ? "Scan QR code" : "Pair again", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }.buttonStyle(.primaryCompact)
+                    Button { showConnect = true } label: { Label(demo || phone ? "Scan QR code" : "Pair a computer", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }.buttonStyle(.primaryCompact)
                 }
                 if case .remote = app.connection {
                     Button { app.goStandalone() } label: { Text("Use on phone").frame(maxWidth: .infinity) }.buttonStyle(.tonalCompact)
