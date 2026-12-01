@@ -232,6 +232,13 @@ struct ChatSummary: Codable, Identifiable, Hashable, Sendable {
     var threadState: String?
     var summary: String?
     var resolved: Bool?
+    /// Pinned to the top of the sidebar.
+    var pinned: Bool?
+    /// Set on every run of a scheduled task ("task-<id>").
+    var progressKey: String?
+
+    /// Started by a scheduled task, in a project or not.
+    var isTask: Bool { origin == "task" || (progressKey?.hasPrefix("task-") ?? false) }
 }
 
 struct Chat: Codable, Identifiable, Hashable, Sendable {
@@ -247,6 +254,7 @@ struct Chat: Codable, Identifiable, Hashable, Sendable {
     var role: String?
     var parentId: String?
     var threadState: String?
+    var pinned: Bool?
 }
 
 // MARK: - Repos & GitHub

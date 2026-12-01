@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
-import { BookOpen, Clock, Dna, FolderClosed, Menu, Plug, Plus, Search, Settings, Smartphone, Trash2 } from "lucide-react";
+import { BookOpen, Clock, Dna, FolderClosed, Menu, Pin, PinOff, Plug, Plus, Search, Settings, Smartphone, Trash2 } from "lucide-react";
 import { useApp, type View } from "../App";
-import { api } from "../api";
+import { api, type ChatSummary } from "../api";
 import { Mark, Wordmark } from "./Logo";
 import { ExtIcon, Slot, useSidebarPages } from "../ext";
 import { shell } from "./TitleBar";
@@ -54,6 +54,28 @@ export function Sidebar({ view, collapsed, toggle }: { view: View; collapsed: bo
     </button>
   );
 
+  // Pinned: every project, then the chats you pinned. Recent: chats outside a project.
+  // Tasks: chats a scheduled task started. A pinned chat shows only under Pinned.
+  const isTask = (c: ChatSummary) => c.origin === "task" || !!c.progressKey?.startsWith("task-");
+  const projects = state?.projects ?? [];
+  const pinned = chats.filter((c) => c.pinned && c.role !== "coordinator");
+  const recent = chats.filter((c) => !c.pinned && !c.projectId && !c.role && !isTask(c));
+  const tasks = chats.filter((c) => !c.pinned && isTask(c));
+
+  const setPinned = async (id: string, pin: boolean) => {
+    await api.patch(`/chats/${id}`, { pinned: pin });
+    refresh();
+  };
+  const chatRow = (c: ChatSummary) => (
+    <div key={c.id} className={`nav-item chat-row ${view.kind === "chat" && view.chatId === c.id ? "active" : ""}`} onClick={() => go({ kind: "chat", chatId: c.id })} role="button" tabIndex={0} title={c.title}>
+      <span className="dot" style={{ background: colorOf(c.projectId) }} />
+      <span className="t">{c.title}</span>
+      {c.status && <span className={`live-dot ${c.status}`} title={c.status === "waiting" ? "Waiting for your approval" : "Working"} />}
+      <button className="row-del row-pin" aria-label={c.pinned ? "Unpin chat" : "Pin chat"} title={c.pinned ? "Unpin" : "Pin"} onClick={(e) => { e.stopPropagation(); setPinned(c.id, !c.pinned); }}>{c.pinned ? <PinOff size={14} /> : <Pin size={14} />}</button>
+      <button className="row-del" aria-label="Delete chat" onClick={(e) => { e.stopPropagation(); remove(c.id); }}><Trash2 size={14} /></button>
+    </div>
+  );
+
   const remove = async (id: string) => {
     await api.del(`/chats/${id}`);
     if (view.kind === "chat" && view.chatId === id) go({ kind: "chat" });
@@ -93,17 +115,25 @@ export function Sidebar({ view, collapsed, toggle }: { view: View; collapsed: bo
         <Slot name="sidebar" ctx={{ projectId: view.kind === "projects" ? view.projectId : view.kind === "chat" ? view.projectId : undefined }} variant="nav" />
       </nav>
 
-      <div className="section-label">Recent</div>
       <div className="recent nav">
-        {chats.length === 0 && <div className="hint" style={{ padding: "4px 12px" }}>No chats yet.</div>}
-        {chats.filter((c) => c.role !== "thread" || c.origin === "user").slice(0, 60).map((c) => (
-          <div key={c.id} className={`nav-item chat-row ${view.kind === "chat" && view.chatId === c.id ? "active" : ""}`} onClick={() => go({ kind: "chat", chatId: c.id })} role="button" tabIndex={0}>
-            <span className="dot" style={{ background: colorOf(c.projectId) }} />
-            <span className="t">{c.title}</span>
-            {c.status && <span className={`live-dot ${c.status}`} title={c.status === "waiting" ? "Waiting for your approval" : "Working"} />}
-            <button className="row-del" aria-label="Delete chat" onClick={(e) => { e.stopPropagation(); remove(c.id); }}><Trash2 size={14} /></button>
+        <div className="section-label">Pinned</div>
+        {projects.length === 0 && pinned.length === 0 && <div className="hint side-empty">Projects and pinned chats show here.</div>}
+        {projects.map((p) => (
+          <div key={p.id} className={`nav-item chat-row ${view.kind === "projects" && view.projectId === p.id ? "active" : ""}`} onClick={() => go({ kind: "projects", projectId: p.id })} role="button" tabIndex={0} title={p.name}>
+            <FolderClosed size={15} className="row-icon" style={{ color: p.color ?? "var(--faint)" }} />
+            <span className="t">{p.name}</span>
           </div>
         ))}
+        {pinned.map(chatRow)}
+
+        <div className="section-label">Recent</div>
+        {recent.length === 0 && <div className="hint side-empty">No chats yet.</div>}
+        {recent.slice(0, 60).map(chatRow)}
+
+        {tasks.length > 0 && <>
+          <div className="section-label">Tasks</div>
+          {tasks.slice(0, 30).map(chatRow)}
+        </>}
       </div>
       </div>
 

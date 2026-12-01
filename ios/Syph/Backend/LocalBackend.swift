@@ -143,7 +143,7 @@ final class LocalBackend: SyphBackend, @unchecked Sendable {
         let running: Set<String> = sync { Set(live.filter { !$0.value.done }.keys) }
         let mine: [ChatSummary] = sync { chats }.map { c in
             ChatSummary(id: c.id, title: c.title, projectId: c.projectId, model: c.model, updatedAt: c.updatedAt,
-                        status: running.contains(c.id) ? "running" : nil)
+                        status: running.contains(c.id) ? "running" : nil, pinned: c.pinned)
         }
         let fromComputer = (mirror?.chats ?? []).filter { $0.role != "thread" }
         var cfg = mirror?.config ?? Config(
@@ -291,6 +291,7 @@ final class LocalBackend: SyphBackend, @unchecked Sendable {
             guard let i = chats.firstIndex(where: { $0.id == id }) else { return }
             if let t = patch["title"]?.string { chats[i].title = t }
             if let m = patch["model"]?.string { chats[i].model = m }
+            if case .bool(let b)? = patch["pinned"] { chats[i].pinned = b ? true : nil }
         }
         persist()
     }

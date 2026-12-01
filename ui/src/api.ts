@@ -219,6 +219,10 @@ export interface ChatSummary {
   threadState?: ThreadState;
   summary?: string;
   resolved?: boolean;
+  /** Pinned to the top of the sidebar. */
+  pinned?: boolean;
+  /** Set on every run of a scheduled task ("task-<id>"). */
+  progressKey?: string;
 }
 
 export type ThreadState = "queued" | "working" | "blocked" | "review_ready" | "done" | "failed" | "stopped";
