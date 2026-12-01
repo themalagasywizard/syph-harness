@@ -130,3 +130,15 @@ test("contract: a chat handed off to another computer refuses new messages here"
   const chat: any = await (await fetch(`${base}/api/chats/${DEMO.question}`)).json();
   assert.equal(chat.link.state, "active");
 });
+
+test("contract: the Windows and Mac browsers run the same inspect script, and the shell messages are listed", () => {
+  const main = readFileSync(join(root, "desktop/main.cjs"), "utf8");
+  const inWindows = main.match(/const INSPECT_JS = `([\s\S]*?)`;/)![1].replace(/\\\\/g, "\\").trim();
+  const shared = readFileSync(join(contracts, "shell/inspect.js"), "utf8").replace(/^\/\/.*\n/gm, "").trim();
+  assert.equal(inWindows, shared, "desktop/main.cjs INSPECT_JS and contracts/shell/inspect.js differ");
+  const messages = JSON.parse(readFileSync(join(contracts, "shell/messages.json"), "utf8"));
+  const shell = readFileSync(join(root, "server/src/shell.ts"), "utf8") + readFileSync(join(root, "server/src/server.ts"), "utf8");
+  for (const type of [...Object.keys(messages.toShell), ...Object.keys(messages.fromShell)]) assert.ok(shell.includes(`"${type}"`) || type === "syph:open" || type === "syph:reveal", `${type} isn't used by the engine`);
+  const actions = readFileSync(join(root, "core/src/browser.ts"), "utf8").match(/action: ([^;]+);/)![1].match(/"(\w+)"/g)!.map((a) => a.slice(1, -1));
+  assert.deepEqual(actions, messages.browser.actions);
+});

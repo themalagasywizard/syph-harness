@@ -57,7 +57,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const [lane, list] of byLane) console.log(`${lane}: ${list.length} file${list.length === 1 ? "" : "s"}`);
   if (!lanes.length) console.log("Only shared files changed.");
   if (!ok) {
-    console.error(`\nThis PR touches ${lanes.filter((l) => l !== "contracts").length} lanes (${lanes.join(", ")}).`);
+    console.error(`\nThis PR touches ${lanes.length} lanes (${lanes.join(", ")}).`);
     console.error("Split it into one PR per lane (contract changes go first), or add the `cross-lane` label if it really has to land together. See AGENTS.md.");
     process.exit(1);
   }

@@ -1,6 +1,6 @@
 #!/usr/bin/env -S npx tsx
 // syph serve | chat "<message>" | eval [model] | evolve [model] | cost [days] | export | home | demo-home <dir>
-import { costReport, formatCostReport, formatRunBreakdown, Harness, isCostCase, listCases, runBreakdown, runSuite, store } from "@syph/core";
+import { adoptLoginPath, costReport, formatCostReport, formatRunBreakdown, Harness, isCostCase, listCases, runBreakdown, runSuite, store } from "@syph/core";
 import { createApp } from "./server.ts";
 import { loadAppEnv } from "./env.ts";
 import { seedDemoHome } from "./demo-home.ts";
@@ -24,6 +24,8 @@ async function main() {
     console.log(seedDemoHome(dir).root);
     return;
   }
+  // macOS: an app opened from the Dock has a bare PATH; use the login shell's so git, node and brew are found.
+  adoptLoginPath();
   const h = await new Harness(homeDir).init({ scheduler: cmd === "serve" });
   switch (cmd) {
     case "serve": {

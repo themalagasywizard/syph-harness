@@ -153,7 +153,7 @@ export interface TerminalEntry {
   chatId?: string;
   command: string;
   cwd: string;
-  shell: "powershell" | "cmd" | "sh";
+  shell: "powershell" | "cmd" | "sh" | "zsh";
   background?: boolean;
   status: "running" | "done" | "failed" | "stopped" | "timeout";
   exitCode?: number | string;

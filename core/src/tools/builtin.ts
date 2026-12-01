@@ -7,7 +7,7 @@ import { listProposals } from "../evolve/proposals.ts";
 import { headTail, truncate } from "../util.ts";
 import { scopeViolation } from "../scope.ts";
 import { folderFor, within } from "../folders.ts";
-import { commandReport, defaultShell, WIN, type ShellKind } from "../terminal.ts";
+import { commandReport, defaultShell, MAC, shellLabel, WIN, type ShellKind } from "../terminal.ts";
 import { defineTool, type Tool, type ToolContext } from "./types.ts";
 
 /** Refuse a write the task's contract puts out of bounds. Permissions, not prose. */
@@ -165,7 +165,7 @@ export const searchFiles = defineTool({
 export { SPILL_CHARS, spillLong } from "./spill.ts";
 import { spillLong } from "./spill.ts";
 
-/** PowerShell on Windows, the default POSIX shell elsewhere. */
+/** PowerShell on Windows, zsh on macOS, the default POSIX shell elsewhere. */
 export function runShell(command: string, cwd: string, timeoutMs: number, signal?: AbortSignal) {
   return new Promise<string>((res) => {
     const done = (err: any, stdout: string, stderr: string) => {
@@ -174,6 +174,7 @@ export function runShell(command: string, cwd: string, timeoutMs: number, signal
     };
     const opts = { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, windowsHide: true, signal };
     if (WIN) execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command], opts, done);
+    else if (MAC) execFile("/bin/zsh", ["-c", command], opts, done);
     else exec(command, opts, done);
   });
 }
@@ -201,7 +202,7 @@ const shellSchema = z.object({
 
 export const shell = defineTool({
   name: "shell",
-  description: `Run a ${WIN ? "PowerShell (or cmd)" : "shell (sh)"} command on the user's computer, in a linked folder or the workspace, and return its output and exit code. The user sees it in the chat's command log and can stop it; depending on their settings they are asked first.`,
+  description: `Run a ${shellLabel()} command on the user's computer, in a linked folder or the workspace, and return its output and exit code. The user sees it in the chat's command log and can stop it; depending on their settings they are asked first.`,
   schema: shellSchema,
   permission: "ask",
   needsApproval: (args, ctx) => {

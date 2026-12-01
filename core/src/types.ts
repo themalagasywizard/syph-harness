@@ -69,7 +69,7 @@ export interface TerminalEntry {
   runId?: string;
   command: string;
   cwd: string;
-  shell: "powershell" | "cmd" | "sh";
+  shell: "powershell" | "cmd" | "sh" | "zsh";
   background?: boolean;
   status: "running" | "done" | "failed" | "stopped" | "timeout";
   exitCode?: number | string;

@@ -21,3 +21,4 @@ ios/build/
 # Python caches (skill scripts)
 __pycache__/
 *.pyc
+apple/macOS/build/
