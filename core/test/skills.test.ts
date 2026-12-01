@@ -174,7 +174,7 @@ test("an existing home gets the default skills added since it was made, once", (
 test("a home still on the shipped research skill gets the leaner version; a changed one is kept", () => {
   const home = tempHome();
   // The skill as shipped before the split (fixture copied from the release).
-  const shipped = readFileSync(join(import.meta.dirname, "fixtures", "research-report-pdf-v2.md"), "utf8");
+  const shipped = readFileSync(join(import.meta.dirname, "fixtures", "research-report-pdf-v2.md"), "utf8").replace(/\r\n/g, "\n");
   // A version 2 home with the skill exactly as Syph shipped it (Windows line ends too), without the new files.
   writeFileSync(home.path("skills/research-report-pdf/SKILL.md"), shipped.replace(/\n/g, "\r\n"));
   rmSync(home.path("skills/research-report-pdf/writing.md"));

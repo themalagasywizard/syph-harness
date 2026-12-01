@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 
 /// Connectors: apps Syph works in for you, with their keys, sign-ins and tools (ui/src/views/Connectors.tsx).
 struct ConnectorsView: View {

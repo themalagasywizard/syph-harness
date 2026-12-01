@@ -1,3 +1,4 @@
+import SystemConfiguration
 import Foundation
 import AppKit
 import Observation
@@ -77,7 +78,7 @@ final class EngineHost {
         e["SYPH_APP_DIR"] = Self.supportDir.path
         e["SYPH_SHELL_TOKEN"] = token
         e["SYPH_PARENT_PID"] = String(ProcessInfo.processInfo.processIdentifier)
-        e["SYPH_COMPUTER_NAME"] = Host.current().localizedName ?? "Mac"
+        e["SYPH_COMPUTER_NAME"] = Self.computerName()
         e["NODE_NO_WARNINGS"] = "1"
         p.environment = e
         let log = Self.openLog()
@@ -212,6 +213,12 @@ final class EngineHost {
         _ = try? h.seekToEnd()
         h.write("\n--- Syph engine starting \(Date()) ---\n".data(using: .utf8)!)
         return h
+    }
+
+    /// The name shown in Sharing settings ("Ryan's MacBook Pro"). SystemConfiguration answers at once,
+    /// unlike Host.current(), which can wait on a network lookup.
+    static func computerName() -> String {
+        (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? "Mac"
     }
 
     static func logTail(_ lines: Int = 12) -> String {

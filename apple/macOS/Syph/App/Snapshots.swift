@@ -23,6 +23,45 @@ enum Snapshots {
         ("phone", .phone),
     ]
     private static var running = false
+    private static var progress: URL?
+
+    /// Called at launch: starts the engine without waiting for the window, logs each step to
+    /// `progress.txt` and stdout, and quits after 4 minutes whatever happens, so CI never hangs.
+    static func begin() {
+        guard let dir = ProcessInfo.processInfo.environment["SYPH_SNAPSHOTS"], !dir.isEmpty else { return }
+        let out = URL(fileURLWithPath: dir, isDirectory: true)
+        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        progress = out.appending(path: "progress.txt")
+        step("launched")
+        let engineLog = EngineHost.logURL
+        DispatchQueue.global().asyncAfter(deadline: .now() + 225) {
+            let log = ((try? String(contentsOf: engineLog, encoding: .utf8)) ?? "(no engine log)").suffix(4000)
+            let text = "Timed out after 225 s. Steps so far:\n" + ((try? String(contentsOf: out.appending(path: "progress.txt"), encoding: .utf8)) ?? "") + "\nEngine log:\n" + log
+            try? text.data(using: .utf8)?.write(to: out.appending(path: "report.txt"))
+            print(text)
+            exit(2)
+        }
+        let app = MacModel.shared
+        Task { @MainActor in
+            step("starting the engine")
+            await app.start()
+            runIfAsked(app)
+        }
+    }
+
+    static func step(_ text: String) {
+        let line = "\(Date().formatted(.iso8601)) \(text)\n"
+        print(line, terminator: "")
+        fflush(stdout)
+        guard let progress else { return }
+        if let h = try? FileHandle(forWritingTo: progress) {
+            _ = try? h.seekToEnd()
+            h.write(line.data(using: .utf8)!)
+            try? h.close()
+        } else {
+            try? line.data(using: .utf8)?.write(to: progress)
+        }
+    }
 
     static func runIfAsked(_ app: MacModel) {
         guard !running, let dir = ProcessInfo.processInfo.environment["SYPH_SNAPSHOTS"], !dir.isEmpty else { return }
@@ -31,10 +70,19 @@ enum Snapshots {
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         Task { @MainActor in
             var report: [String] = []
-            for _ in 0..<100 where !app.ready { try? await Task.sleep(for: .milliseconds(200)) }
+            step("waiting for the engine")
+            for _ in 0..<150 where !app.ready && app.error == nil { try? await Task.sleep(for: .milliseconds(200)) }
             guard app.ready else {
-                write("The engine didn't start: \(app.error ?? "no answer")\n\(EngineHost.logTail(40))", to: out.appending(path: "report.txt"))
+                let text = "The engine didn't start: \(app.error ?? "no answer")\n\(EngineHost.logTail(40))"
+                step(text)
+                write(text, to: out.appending(path: "report.txt"))
                 exit(1)
+            }
+            step("engine ready")
+            if mainWindow() == nil {
+                step("no window yet, opening one")
+                app.showMainWindow()
+                try? await Task.sleep(for: .seconds(2))
             }
             await app.loadModels()
             for theme in ["dark", "light"] {
@@ -44,6 +92,7 @@ enum Snapshots {
                     if case .project(let id) = route { app.go(.project(id)) } else { app.go(route) }
                     try? await Task.sleep(for: .milliseconds(1800))
                     let file = "\(name)\(theme == "light" ? "-light" : "").png"
+                    step("capturing \(file)")
                     if let w = mainWindow(), save(w, to: out.appending(path: file)) {
                         report.append("✓ \(file)\(app.error.map { "  (error shown: \($0))" } ?? "")")
                     } else {

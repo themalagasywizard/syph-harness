@@ -17,7 +17,8 @@ place that runs agents, so a fix to the engine reaches Windows, Mac and iPhone a
 ## Rules
 
 1. **Never push to `main`.** Work on a branch (`agent/<lane>/<topic>`, or the `claude/…` branch you
-   were given) and open a pull request. `main` is protected: it takes a PR with passing checks.
+   were given) and open a pull request. `main` is protected: it takes a PR with passing checks
+   (the ruleset is `.github/rulesets/protect-main.json`; import it under Settings › Rules › Rulesets).
 2. **Stay in one lane per PR.** Lanes are listed below and in `.github/lanes.json`. The `lanes`
    check fails a PR that touches more than one lane, unless it carries the `cross-lane` label.
 3. **Contract first.** A change to an API shape, a stream event, a design token or an interface

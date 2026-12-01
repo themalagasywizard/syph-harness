@@ -14,8 +14,8 @@ struct SettingsView: View {
     @State private var exported: String?
     @State private var usageBump = 0
 
-    struct Section: Identifiable { var id: String; var group: String; var title: String }
-    static let sections: [Section] = [
+    struct SettingsSection: Identifiable { var id: String; var group: String; var title: String }
+    static let sections: [SettingsSection] = [
         .init(id: "providers", group: "Models", title: "Model providers"),
         .init(id: "defaults", group: "Models", title: "Default models"),
         .init(id: "profile", group: "Models", title: "Model profile"),
@@ -68,7 +68,7 @@ struct SettingsView: View {
         .task(id: profileRef) { await loadProfile() }
     }
 
-    private func sectionView(_ s: Section, _ state: AppState) -> some View {
+    private func sectionView(_ s: SettingsSection, _ state: AppState) -> some View {
         let isOpen = open.contains(s.id)
         return VStack(alignment: .leading, spacing: 0) {
             Button {
@@ -613,7 +613,7 @@ struct ProviderKey: View {
                             .disabled(value.trimmingCharacters(in: .whitespaces).isEmpty || busy != nil)
                         if status.set { Button("Cancel") { editing = false; value = ""; error = nil }.buttonStyle(.syph(.ghost, small: true)) }
                     }
-                    (Text("Get one at ") + Text(.init("[\(link.0)](\(link.1))")) + Text(hint))
+                    (Text("Get one at ") + Text((try? AttributedString(markdown: "[\(link.0)](\(link.1))")) ?? AttributedString(link.0)) + Text(hint))
                         .font(.sans(12)).foregroundStyle(Palette.faint).tint(Palette.accent)
                 }
             }

@@ -131,6 +131,14 @@ The iPhone app (in `ios/`) is a chat bar and its answers, with Projects, Tasks, 
 - **Security:** the phone talks to a second listener on port 7338. It only starts while a QR code is showing or a phone is paired. Every request needs the phone's own token (only its hash is stored, in `~/.syph/secrets/devices.json`). Browsers are refused, and a phone can't manage phones or open files on the computer's screen. Remove a phone in **Settings → Phone** to cut it off.
 - **Build it:** open `ios/Syph.xcodeproj` in Xcode (iOS 18 or later), pick your team under Signing & Capabilities, choose your iPhone and press Run. **Explore the demo** on the welcome screen tries the app without a computer. Every push that touches `ios/` is compiled for the Simulator on a Mac runner (`.github/workflows/ios.yml`).
 
+### Syph on your Mac
+
+The Mac app (in `apple/macOS/`) is written in Swift with SwiftUI and AppKit. It runs the same engine as the Windows app (bundled inside Syph.app with its own Node.js), so chats, projects, tasks, Evolve, skills, connectors, settings and phone pairing work the same, and it looks the same: the near-black surfaces, Geist and the Instrument Serif titles.
+
+- **Build and run:** open `apple/macOS/Syph.xcodeproj` in Xcode 16 or later (macOS 15 or later), pick your team under Signing & Capabilities if asked, and press Run. The first build bundles the engine; it needs Node.js 22 and `npm ci` in the repo. Every push that touches the app builds it on a Mac runner, takes a screenshot of each screen and makes a DMG (`.github/workflows/macos.yml`).
+- **What the Mac adds:** a menu bar item (Syph keeps running with the window closed, so tasks keep their times), Quick Ask with ⌥Space from anywhere, ⌘K search, Spotlight finds your chats, Shortcuts and Siri can ask Syph, start a chat or run a task, Handoff, Services (Ask Syph with selected text, Link Folder to Syph in Finder), notifications with Allow and Deny on them, Touch ID before YOLO or Always allow, Quick Look for files, and Open at login. The agent's browser is a WebKit pane in the window.
+- **Carry a chat between your PC and Mac:** pair the same iPhone with both. On the phone, open a chat from one computer, tap **+ → Continue on** and pick the other. The chat, its project and instructions move over; the copy it left says where it continues and stays read-only until you **Take it back**. If the other computer can't be reached yet, the phone keeps the chat and brings it over as soon as it can. Only one computer works on a chat at a time.
+
 ## Running from source (Windows, macOS, Linux)
 
 You need [Node.js 22 or newer](https://nodejs.org).

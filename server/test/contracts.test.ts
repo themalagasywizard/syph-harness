@@ -62,6 +62,8 @@ function normalize(value: unknown): unknown {
     if (typeof v !== "string") return v;
     if (key === "syncedAt" || key === "exportedAt" || key === "time") return "2026-12-01T00:00:00.000Z";
     if (key === "computer") return "Demo Mac";
+    // The shell is zsh on a Mac and bash on Linux.
+    if (key === "shell" && (v === "zsh" || v === "bash")) return "bash";
     if (/^lnk_\w+$/.test(v)) return "lnk_demo";
     if (/^plk_\w+$/.test(v)) return "plk_demo";
     return v;

@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSUpdateDynamicServices()
         MainActor.assumeIsolated {
             QuickAsk.shared.registerHotKey()
+            Snapshots.begin()
             if ProcessInfo.processInfo.arguments.contains("--safe") { MacModel.shared.interface.safeThisLaunch = true }
         }
     }
