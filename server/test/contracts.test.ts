@@ -134,9 +134,9 @@ test("contract: a chat handed off to another computer refuses new messages here"
 });
 
 test("contract: the Windows and Mac browsers run the same inspect script, and the shell messages are listed", () => {
-  const main = readFileSync(join(root, "desktop/main.cjs"), "utf8");
+  const main = readFileSync(join(root, "desktop/main.cjs"), "utf8").replace(/\r\n/g, "\n");
   const inWindows = main.match(/const INSPECT_JS = `([\s\S]*?)`;/)![1].replace(/\\\\/g, "\\").trim();
-  const shared = readFileSync(join(contracts, "shell/inspect.js"), "utf8").replace(/^\/\/.*\n/gm, "").trim();
+  const shared = readFileSync(join(contracts, "shell/inspect.js"), "utf8").replace(/\r\n/g, "\n").replace(/^\/\/.*\n/gm, "").trim();
   assert.equal(inWindows, shared, "desktop/main.cjs INSPECT_JS and contracts/shell/inspect.js differ");
   const messages = JSON.parse(readFileSync(join(contracts, "shell/messages.json"), "utf8"));
   const shell = readFileSync(join(root, "server/src/shell.ts"), "utf8") + readFileSync(join(root, "server/src/server.ts"), "utf8");
