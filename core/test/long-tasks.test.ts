@@ -13,6 +13,9 @@ import { headTail } from "../src/util.ts";
 import type { ToolContext } from "../src/tools/types.ts";
 import { call, mock, reply, tempHome } from "./helpers.ts";
 
+/** Whether this request lets the model call tools (the last step of a run keeps the tools but sets tool_choice "none"). */
+const canCall = (req: { tools?: unknown[]; toolChoice?: string }) => !!req.tools?.length && req.toolChoice !== "none";
+
 const ctxFor = (home: ReturnType<typeof tempHome>): ToolContext => ({ home, workspace: home.path("workspace"), runId: "r", approve: async () => false, propose: () => { throw new Error("no"); }, hooks: {} });
 
 test("long outputs keep their head and tail; old tool results become stubs", () => {
@@ -41,7 +44,7 @@ test("read_file pages long files and fails loudly", async () => {
 test("the loop stops when the same error comes back twice", async () => {
   const home = tempHome();
   let calls = 0;
-  mock("main", (req) => (req.tools?.length ? (calls++, reply("", [call("read_file", { path: "missing.txt" })])) : reply("I need the file missing.txt to exist.")));
+  mock("main", (req) => (canCall(req) ? (calls++, reply("", [call("read_file", { path: "missing.txt" })])) : reply("I need the file missing.txt to exist.")));
   const res = await runAgent({ home, model: "mock:main", messages: [{ role: "user", content: "read it" }], tools: new ToolRegistry(builtinTools), ctx: ctxFor(home) });
   assert.equal(res.stopReason, "repeated_error");
   assert.equal(calls, 2);
@@ -57,13 +60,13 @@ test("running the same command again after a file edit is a new attempt, not a l
     call("list_files", { path: "." }),
   ];
   let i = 0;
-  mock("main", (req) => (!req.tools?.length ? reply("Stopped early.") : i < script.length ? reply("", [script[i++]]) : reply("Built it.")));
+  mock("main", (req) => (!canCall(req) ? reply("Stopped early.") : i < script.length ? reply("", [script[i++]]) : reply("Built it.")));
   const res = await runAgent({ home, model: "mock:main", messages: [{ role: "user", content: "build it" }], tools: new ToolRegistry(builtinTools), ctx: ctxFor(home) });
   assert.equal(res.stopReason, "done");
   assert.equal(res.content, "Built it.");
   // With nothing changed in between, the same call three times is still a loop.
   let n = 0;
-  mock("main", (req) => (req.tools?.length ? (n++, reply("", [call("list_files", { path: "." })])) : reply("Stuck on the listing.")));
+  mock("main", (req) => (canCall(req) ? (n++, reply("", [call("list_files", { path: "." })])) : reply("Stuck on the listing.")));
   const stuck = await runAgent({ home, model: "mock:main", messages: [{ role: "user", content: "build it" }], tools: new ToolRegistry(builtinTools), ctx: ctxFor(home) });
   assert.equal(stuck.stopReason, "repeated_error");
   assert.equal(n, 3);
@@ -72,7 +75,7 @@ test("running the same command again after a file edit is a new attempt, not a l
 test("the step budget pauses the run instead of looping on", async () => {
   const home = tempHome();
   let n = 0;
-  mock("main", (req) => (req.tools?.length ? reply("", [call("list_files", { path: ".", depth: n++ % 6 })]) : reply("Status: listed files, nothing else done.")));
+  mock("main", (req) => (canCall(req) ? reply("", [call("list_files", { path: ".", depth: n++ % 6 })]) : reply("Status: listed files, nothing else done.")));
   const res = await runAgent({ home, model: "mock:main", messages: [{ role: "user", content: "go" }], tools: new ToolRegistry(builtinTools), ctx: ctxFor(home), maxSteps: 3 });
   assert.equal(res.stopReason, "budget");
   assert.equal(n, 3);
@@ -384,6 +387,8 @@ test("a run that only takes notes is told to act, gets the tool it named, and st
   const write = defineTool({ name: "sheets_write", description: "Write values to a Google Sheet range.", schema: z.object({ range: z.string() }), permission: "auto", run: () => (wrote++, "Wrote 10 rows.") });
   const reg: ToolRegistry = new ToolRegistry([...builtinTools, noteProgressTool, findToolsTool((ctx) => reg.hidden(ctx)), write], {}, ["sheets_write"]);
   const home = tempHome();
+  // This is the loading mode (tools join the list); the default stable mode is tested below.
+  home.saveConfig({ agent: { ...home.config().agent, stableTools: false } });
   const mkCtx = () => {
     const ctx = { ...ctxFor(home), loadedTools: new Set<string>() };
     ctx.hooks.loadTools = (n) => n.forEach((x) => ctx.loadedTools.add(x));
@@ -405,7 +410,7 @@ test("a run that only takes notes is told to act, gets the tool it named, and st
 
   // A model that never acts is stopped with a clear reason instead of looping forever.
   let notes = 0;
-  mock("main", (req) => (req.tools?.length ? reply("", [call("note_progress", { decision: `Writing now (${notes++}).` })]) : reply("I could not make the write call.")));
+  mock("main", (req) => (canCall(req) ? reply("", [call("note_progress", { decision: `Writing now (${notes++}).` })]) : reply("I could not make the write call.")));
   const stalled = await runAgent({ home, model: "mock:main", messages: [{ role: "user", content: "update the sheet" }], tools: reg, ctx: mkCtx(), isLong: () => true });
   assert.equal(stalled.stopReason, "repeated_error");
   assert.ok(notes <= 9, `stopped after ${notes} notes`);

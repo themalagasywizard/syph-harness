@@ -95,7 +95,7 @@ export const readFile = defineTool({
     const part = lines.slice(from - 1, to).join("\n");
     // A file that itself starts with "Error" gets a header, so it isn't mistaken for a failed call.
     const whole = from === 1 && to === lines.length && !/^Error\b/.test(part);
-    return truncate(whole ? part : `[${path}: lines ${from}-${to} of ${lines.length}${to < lines.length ? `; read more with startLine=${to + 1}` : ""}]\n${part}`, 40_000);
+    return truncate(whole ? part : `[${path}: lines ${from}-${to} of ${lines.length}${to < lines.length ? `; read more with startLine=${to + 1}` : ""}]\n${part}`, 24_000);
   },
 });
 
@@ -162,6 +162,9 @@ export const searchFiles = defineTool({
 });
 
 
+export { SPILL_CHARS, spillLong } from "./spill.ts";
+import { spillLong } from "./spill.ts";
+
 /** PowerShell on Windows, the default POSIX shell elsewhere. */
 export function runShell(command: string, cwd: string, timeoutMs: number, signal?: AbortSignal) {
   return new Promise<string>((res) => {
@@ -223,7 +226,7 @@ export const shell = defineTool({
     }
     const end = await done;
     ctx.hooks.terminal?.(end);
-    const report = commandReport(end);
+    const report = spillLong(commandReport(end), ctx);
     return end.status === "stopped" ? `Error: the user stopped this command.\n${report}` : end.status === "timeout" ? `Error: the command timed out after ${timeoutSec}s.\n${report}` : report;
   },
 });
@@ -236,7 +239,7 @@ export const commandOutput = defineTool({
   run: ({ id }, ctx) => {
     const e = ctx.terminal?.get(id);
     if (!e || e.chatId !== ctx.chatId) return `Error: no command ${id} in this chat.`;
-    return `${e.status === "running" ? "still running" : e.status}\n${commandReport(e)}`;
+    return `${e.status === "running" ? "still running" : e.status}\n${spillLong(commandReport(e), ctx)}`;
   },
 });
 
@@ -298,10 +301,18 @@ export function htmlToText(html: string) {
 
 export const readSkillTool = defineTool({
   name: "read_skill",
-  description: "Load the full instructions of a skill listed in the system prompt.",
-  schema: z.object({ name: z.string() }),
+  description: "Load the full instructions of a skill listed in the system prompt. Pass file to read one of the skill's reference files (named at the end of its instructions) when it tells you to.",
+  schema: z.object({ name: z.string(), file: z.string().optional().describe("A text file in the skill's folder, e.g. reference.md") }),
   permission: "auto",
-  run: ({ name }, ctx) => {
+  run: ({ name, file }, ctx) => {
+    if (file) {
+      const s = findSkill(ctx.home, name);
+      if (!s) return `Error: no skill named "${name}".`;
+      const rel = file.replace(/\\/g, "/").replace(/^\.?\//, "");
+      if (rel.split("/").includes("..") || !/\.(md|txt|json|ya?ml|css|html?)$/i.test(rel)) return "Error: pass the name of a text file inside the skill's folder, such as reference.md.";
+      const text = ctx.home.read(`skills/${s.dir}/${rel}`);
+      return text === null ? `Error: the skill ${s.name} has no file ${rel}.` : text;
+    }
     const text = readSkill(ctx.home, name);
     if (text === null) {
       const off = findSkill(ctx.home, name, { includeInactive: true });

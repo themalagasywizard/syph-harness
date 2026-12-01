@@ -22,6 +22,7 @@ import {
   isHeldOut,
   getProposal,
   readTrace,
+  costReport,
   spendToday,
   preview,
   previewKind,
@@ -417,6 +418,12 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
   route("POST", "/api/approvals/:id", (_q, _s, p, body) => ({ ok: body?.always ? h.allowAlways(p.id) : body?.session ? h.allowSession(p.id) : h.resolveApproval(p.id, !!body?.allow) }));
   route("POST", "/api/runs/:id/eval", async (_q, _s, p, body) => h.turnIntoEval(p.id, body?.rating ?? "down", body?.expectation));
   route("GET", "/api/runs", () => h.runs().slice(-200).reverse());
+  // Cost per verified task over the last ?days= days (default 7), optionally for one ?model=.
+  route("GET", "/api/cost", (req) => {
+    const q = qs(req);
+    const days = Number(q.get("days") ?? 7) || 7;
+    return costReport(home, { since: new Date(Date.now() - days * 86_400_000).toISOString(), model: q.get("model") ?? undefined });
+  });
   route("GET", "/api/runs/:id", (_q, _s, p) => readTrace(home, p.id));
 
   // ----- Tasks -----

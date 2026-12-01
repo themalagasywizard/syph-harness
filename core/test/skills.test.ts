@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { acceptProposal, commitUserChange, createProposal, getProposal, rollbackProposal } from "../src/evolve/proposals.ts";
 import { reviewRun } from "../src/evolve/review.ts";
 import { buildSystemPrompt } from "../src/context.ts";
@@ -147,7 +148,7 @@ test("the research report skills ship with Syph, look distinct, and read_skill p
 
 test("an existing home gets the default skills added since it was made, once", () => {
   const home = tempHome();
-  assert.equal(home.read(".syph-version")?.trim(), "2");
+  assert.equal(home.read(".syph-version")?.trim(), "3");
   // A home made before the research skills.
   rmSync(home.path("skills/research-report-pdf"), { recursive: true });
   rmSync(home.path("skills/research-report-kit"), { recursive: true });
@@ -157,7 +158,7 @@ test("an existing home gets the default skills added since it was made, once", (
   assert.ok(home.exists("skills/research-report-pdf/SKILL.md"));
   assert.ok(home.exists("skills/research-report-kit/kit/content/00-front.html"));
   assert.ok(!home.exists("skills/summarise/SKILL.md"), "older defaults the user deleted stay deleted");
-  assert.equal(home.read(".syph-version")?.trim(), "2");
+  assert.equal(home.read(".syph-version")?.trim(), "3");
   // Deleting a new one afterwards sticks too.
   rmSync(home.path("skills/research-report-kit"), { recursive: true });
   home.init();
@@ -168,4 +169,33 @@ test("an existing home gets the default skills added since it was made, once", (
   home.init();
   assert.match(home.read("skills/research-report-pdf/SKILL.md") ?? "", /My own version/);
   assert.ok(home.exists("skills/research-report-kit/SKILL.md"), "a missing one is added again for a version 1 home");
+});
+
+test("a home still on the shipped research skill gets the leaner version; a changed one is kept", () => {
+  const home = tempHome();
+  // The skill as shipped before the split (fixture copied from the release).
+  const shipped = readFileSync(join(import.meta.dirname, "fixtures", "research-report-pdf-v2.md"), "utf8");
+  // A version 2 home with the skill exactly as Syph shipped it (Windows line ends too), without the new files.
+  writeFileSync(home.path("skills/research-report-pdf/SKILL.md"), shipped.replace(/\n/g, "\r\n"));
+  rmSync(home.path("skills/research-report-pdf/writing.md"));
+  rmSync(home.path("skills/research-report-pdf/build.md"));
+  writeFileSync(home.path(".syph-version"), "2\n");
+  home.init();
+  assert.match(home.read("skills/research-report-pdf/SKILL.md") ?? "", /## Working economically/);
+  assert.ok(home.exists("skills/research-report-pdf/writing.md") && home.exists("skills/research-report-pdf/build.md"));
+  assert.ok(home.exists("evals/cases/longtask-report-mini.json"));
+  // An edited copy (by the user or Evolve) stays as it is.
+  writeFileSync(home.path("skills/research-report-pdf/SKILL.md"), shipped + "\nMy own rule.\n");
+  writeFileSync(home.path(".syph-version"), "2\n");
+  home.init();
+  assert.match(home.read("skills/research-report-pdf/SKILL.md") ?? "", /My own rule/);
+});
+
+test("read_skill reads a skill's reference file by name, and only inside its folder", async () => {
+  const home = tempHome();
+  const reg = new ToolRegistry(builtinTools);
+  const ok = await reg.execute("read_skill", JSON.stringify({ name: "research-report-pdf", file: "writing.md" }), ctxFor(home));
+  assert.match(ok.result, /component sheet/);
+  const out = await reg.execute("read_skill", JSON.stringify({ name: "research-report-pdf", file: "../../config.json" }), ctxFor(home));
+  assert.equal(out.ok, false);
 });

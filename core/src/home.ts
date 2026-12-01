@@ -4,7 +4,7 @@ import { cpSync, existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve, sep, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ensureDir, readJson, readText, writeJson, writeText } from "./util.ts";
+import { ensureDir, hash, readJson, readText, writeJson, writeText } from "./util.ts";
 import type { SyphConfig } from "./types.ts";
 
 export const DEFAULTS_DIR = process.env.SYPH_DEFAULTS_DIR ?? resolve(dirname(fileURLToPath(import.meta.url)), "../defaults");
@@ -15,8 +15,23 @@ export const DEFAULTS_DIR = process.env.SYPH_DEFAULTS_DIR ?? resolve(dirname(fil
  */
 const ADDED_DEFAULTS: Record<number, string[]> = {
   2: ["skills/research-report-pdf", "skills/research-report-kit"],
+  3: ["skills/research-report-pdf/writing.md", "skills/research-report-pdf/build.md", "evals/cases/longtask-report-mini.json"],
 };
-const HOME_VERSION = Math.max(1, ...Object.keys(ADDED_DEFAULTS).map(Number));
+
+/**
+ * Defaults rewritten after a release. A home's copy is replaced only while it is byte-for-byte a
+ * version Syph shipped (sha256 of the text with \n line ends); a file the user or Evolve changed stays.
+ */
+const UPDATED_DEFAULTS: Record<number, { path: string; shipped: string[] }[]> = {
+  3: [
+    {
+      // The research report skill, split into a lean core plus reference files read at their stage.
+      path: "skills/research-report-pdf/SKILL.md",
+      shipped: ["e79c6f5bc1a1c63f2ed42f27ce95cee9b4bb6a86e204153f176ab9ffa116d893", "1ff8278d1897fef52b62685d6e9f57f4eb7bc3c07ac2f382baa918ad3874fe25"],
+    },
+  ],
+};
+const HOME_VERSION = Math.max(1, ...Object.keys(ADDED_DEFAULTS).map(Number), ...Object.keys(UPDATED_DEFAULTS).map(Number));
 
 /** Paths (relative to home, forward slashes) the agent may propose changes to. */
 const EVOLVABLE = [/^prompts\/system\.md$/, /^prompts\/variants\/[\w.-]+\.md$/, /^skills\/[\w-]+\/[\w./-]+$/, /^memory\/[\w.-]+\.md$/, /^profiles\/[\w.-]+\.json$/, /^extensions\/[\w-]+\.ts$/, /^projects\/[\w-]+\/instructions\.md$/, /^ui\/[\w-]+\.json$/];
@@ -89,6 +104,13 @@ export class Home {
       for (const [v, paths] of Object.entries(ADDED_DEFAULTS))
         if (Number(v) > version)
           for (const p of paths) if (!existsSync(this.path(p)) && existsSync(join(DEFAULTS_DIR, p))) cpSync(join(DEFAULTS_DIR, p), this.path(p), { recursive: true });
+    if (version)
+      for (const [v, files] of Object.entries(UPDATED_DEFAULTS))
+        if (Number(v) > version)
+          for (const f of files) {
+            const mine = readText(this.path(f.path));
+            if (mine !== null && f.shipped.includes(hash(mine.replace(/\r\n/g, "\n"))) && existsSync(join(DEFAULTS_DIR, f.path))) cpSync(join(DEFAULTS_DIR, f.path), this.path(f.path));
+          }
     if (version < HOME_VERSION) writeText(versionFile, `${HOME_VERSION}\n`);
     for (const d of ["traces", "proposals", "history", "chats", "projects", "workspace", "examples", "evals/cases", "evals/results", "extensions", "profiles"]) ensureDir(this.path(d));
     if (!existsSync(this.path(".env"))) writeText(this.path(".env"), "# OPENROUTER_API_KEY=sk-or-...\n# MINIMAX_API_KEY=...\n# GEMINI_API_KEY=AIza...\n");

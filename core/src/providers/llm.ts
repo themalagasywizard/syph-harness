@@ -20,6 +20,10 @@ export interface LlmCall {
   model: string;
   messages: ChatMessage[];
   tools?: ToolSpec[];
+  /** "none": send the tools (a stable prefix) but ask for an answer without calls. */
+  toolChoice?: "auto" | "none";
+  /** Reasoning effort for this call, overriding the configured default (e.g. "low" for a mechanical step). */
+  effort?: string;
   temperature?: number;
   maxTokens?: number;
   jsonMode?: boolean;
@@ -92,11 +96,12 @@ export async function complete(home: Home, call: LlmCall): Promise<LlmResult> {
     model: resolved.model,
     messages,
     tools: native && call.tools?.length ? call.tools.map((t) => ({ type: "function", function: t })) : undefined,
+    toolChoice: native && call.tools?.length ? call.toolChoice : undefined,
     temperature: call.temperature ?? profile.temperature,
     maxTokens: call.maxTokens,
     jsonMode: call.jsonMode,
     provider: resolved.provider,
-    effort: cat !== "evolve" && config.defaults.effort && config.defaults.effort !== "auto" ? config.defaults.effort : undefined,
+    effort: cat === "evolve" ? undefined : call.effort ?? (config.defaults.effort && config.defaults.effort !== "auto" ? config.defaults.effort : undefined),
     cache: resolved.provider === "openrouter" && /^(anthropic|google)\//.test(resolved.model),
     signal: call.signal,
     onToken: native || !call.tools?.length ? call.onToken : textToolStreamFilter(call.onToken),

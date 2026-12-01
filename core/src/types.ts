@@ -39,7 +39,7 @@ export interface UserQuestion {
 }
 
 /** Why a run ended. "done": the model finished. The rest mean the work may be unfinished. */
-export type StopReason = "done" | "budget" | "repeated_error" | "question" | "checks_failed";
+export type StopReason = "done" | "budget" | "quota" | "repeated_error" | "question" | "checks_failed";
 
 /** Events streamed out of a run. The UI, traces and evals all consume the same stream. */
 export type AgentEvent =
@@ -144,6 +144,8 @@ export interface ModelProfile {
   vision?: boolean;
   costPerMTokIn?: number;
   costPerMTokOut?: number;
+  /** Context a long run may hold before it compacts (tokens). Default: config agent.workingBudget. */
+  workingBudget?: number;
 }
 
 export type Effort = "auto" | "low" | "medium" | "high" | "xhigh" | "max";
@@ -165,6 +167,8 @@ export interface SyphConfig {
     judgeModel: string;
     /** How hard reasoning models think in chats and tasks. Unset or "auto" leaves it to the provider. */
     effort?: Effort;
+    /** A cheaper model for mechanical sub-steps: research sub-agents and context summaries. Empty: the chat's model. */
+    helperModel?: string;
   };
   budgets: {
     dailyUsd: { chat: number; tasks: number; evolve: number };
@@ -214,6 +218,18 @@ export interface SyphConfig {
     coordinatorWakesPerHour?: number;
     /** Have the reflector model write a one-line brief for each thread update (default on). */
     threadBriefs?: boolean;
+    /** Tokens of context a run may hold before it compacts (default 128000, capped at 60% of the window). */
+    workingBudget?: number;
+    /** Prompt tokens one run may send in all, a budget that works on subscriptions (0: none). */
+    maxPromptTokensPerRun?: number;
+    /** Pause a run when the plan's current window has less than this percent left (MiniMax; 0: off). */
+    quotaReservePct?: number;
+    /** Continue a run paused by a used-up plan window when the window resets (default on). */
+    autoResume?: boolean;
+    /** Think less on steps that only follow up on bookkeeping or file writes (default on). */
+    effortBySteps?: boolean;
+    /** Keep the tool list fixed during a run: on-demand tools are called through use_tool (default on). */
+    stableTools?: boolean;
   };
   disabledExtensions?: string[];
   /** Connectors switched off on the Connectors page. */
@@ -291,6 +307,10 @@ export interface ChatRecord {
   progressKey?: string;
   /** Connector and MCP tools this chat has loaded with find_tools. */
   loadedTools?: string[];
+  /** When a run paused by a used-up plan window continues by itself (ISO time). */
+  resumeAt?: string;
+  /** Automatic continues in a row so far (reset when a run ends without pausing). */
+  autoResumes?: number;
   /** "coordinator": a project's main chat, with the thread tools. "thread": a chat it started. */
   role?: "coordinator" | "thread";
   /** For a thread: the project's coordinator chat it belongs to. */
@@ -452,7 +472,8 @@ export type Check =
   | { type: "tool_not_called"; name: string }
   | { type: "max_words"; value: number }
   | { type: "exec"; command: string; expectExit?: number }
-  | { type: "judge"; rubric: string; reference?: string };
+  /** file: score that workspace file (e.g. a report the case writes) instead of the answer. */
+  | { type: "judge"; rubric: string; reference?: string; file?: string };
 
 export interface EvalCase {
   id: string;
@@ -465,6 +486,8 @@ export interface EvalCase {
   source?: { runId?: string; chatId?: string; rating?: "up" | "down" };
   /** Run the case as a project coordinator (with the thread tools). */
   coordinator?: boolean;
+  /** Step budget for a long case (default 8). */
+  maxSteps?: number;
   createdAt: string;
 }
 
@@ -474,5 +497,8 @@ export interface EvalRunSummary {
   startedAt: string;
   score: number;
   heldOutScore: number;
-  cases: { id: string; score: number; heldOut: boolean; notes: string[] }[];
+  cases: { id: string; score: number; heldOut: boolean; notes: string[]; promptTokens?: number; cachedTokens?: number; steps?: number }[];
+  /** Prompt tokens across all cases, and per case that fully passed (cost per verified task on the eval set). */
+  promptTokens?: number;
+  promptTokensPerPass?: number | null;
 }

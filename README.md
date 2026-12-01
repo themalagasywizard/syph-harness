@@ -82,7 +82,10 @@ Syph keeps long work on track with the harness, not with longer prompts:
 - **Exits.** Limits live in Settings → Long tasks. The daily chat budget still applies and pauses a run gracefully. If the same error comes back, Syph tries a different approach, then stops and says what it needs instead of burning tokens. Running the same build or tests again after editing a file counts as a new attempt, not a loop. A run with many failed calls is reviewed and a fix is proposed in Evolve.
 - **Steer while it works.** Messages you send during a run reach the agent at its next step. When it needs a decision, it asks with answer buttons.
 - **Checkpoints.** After each finished plan step in a linked repo, Syph saves a checkpoint commit on `refs/syph/checkpoints/`. Your branch is never touched and nothing is pushed.
-- **Lean context.** Old tool output is cut down to a short stub, file reads come in pages, and app and MCP tools are loaded only when a chat asks for them. Anthropic and Gemini models through OpenRouter use prompt caching, and the status line shows how much was cached.
+- **Lean context.** A run holds at most a working budget of context (128K tokens by default, `agent.workingBudget`, or `workingBudget` in a model's profile), even on 1M-token models. Past it, Syph compacts once, well below the budget, and then leaves the start of the conversation alone, so the provider's prompt cache keeps hitting. Old MiniMax thinking is not sent again, a screenshot is dropped once the model has looked at it, long command output (over 6K characters) and any other long tool result (over 16K, except files the model reads by range) is saved to `.cache/tool-output/` with the start, the end and the problem lines shown, and steps that only follow up on a file write think less when the plan weighs effort. App and MCP tools are found with `find_tools` and called with `use_tool`, so the tool list stays the same for the whole run. Anthropic and Gemini models through OpenRouter get cache breakpoints; MiniMax and DeepSeek cache on their own. The status line shows how much was cached.
+- **Plan windows.** On a MiniMax or ChatGPT plan, Syph checks the plan meter during a run. With less than 3% of a window left (`agent.quotaReservePct`), it asks the model for a handover and pauses; if the window runs out anyway, the run's work is kept rather than lost. The run continues by itself a minute after the window resets (`agent.autoResume`), or press **Continue now**. After three automatic continues in a row it waits for you. `agent.maxPromptTokensPerRun` caps a run by tokens, which works on subscriptions where the dollar caps see no cost.
+- **Helper model.** Set `defaults.helperModel` to a cheaper model for research sub-agents and context summaries; the chat's model still plans and writes.
+- **Cost per verified task.** Every run's trace records prompt, cached and output tokens, steps, peak context, compactions, whether its done-when checks passed and, on MiniMax, how much of the plan window it used. `npm run syph -- cost [days]` (or `GET /api/cost?days=7`) divides the spend by the tasks whose checks all passed. `cost --run latest` (or a run id) shows where one run's tokens went: context per step and the tokens each tool's results added. Eval cases tagged `cost`, like `longtask-report-mini` (a small sourced brief end to end), stay out of the normal suite and Evolve; `cost --eval [model]` runs them to check that a saving doesn't cost quality.
 
 Drop or paste files and images into the message box to attach them. Type `/` for skills and `@` for files.
 
@@ -99,7 +102,7 @@ The **N files** button at the top of a chat lists every file in that chat. A pro
 
 ### Research reports
 
-Ask for in-depth research, such as a market or competitor landscape with ratings and recommendations, and Syph writes it up as a designed PDF report: a cover, contents, an executive summary, charts, numbered sources and PDF bookmarks. Two skills that come with Syph do this. `research-report-pdf` holds the method (framing, research with sources, ratings, writing, proofreading) and the design, and `research-report-kit` holds the build scripts.
+Ask for in-depth research, such as a market or competitor landscape with ratings and recommendations, and Syph writes it up as a designed PDF report: a cover, contents, an executive summary, charts, numbered sources and PDF bookmarks. Two skills that come with Syph do this. `research-report-pdf` holds the method (framing, research with sources, ratings, writing, proofreading) and the design, and `research-report-kit` holds the build scripts. The method is kept short; its writing and build references (`writing.md`, `build.md`) are read only at the stage that needs them, and page reading goes to sub-agents that write notes, so a long report doesn't re-send every page it read.
 
 The build needs Python 3.9 or newer (`winget install Python.Python.3.12` on Windows). The first report installs, once per computer, its Python packages (in a virtual environment under `%USERPROFILE%\.research-report-kit` on Windows, `~/.cache/research-report-kit` elsewhere) and Playwright's Chromium for printing: about 200 MB in all, and your system Python is not changed. Each report lives in `reports/<topic>/` in the workspace or project folder, with the PDF on top and its sources in `build/`, so it can be revised later.
 
@@ -218,6 +221,7 @@ npm run syph -- serve [--port 7337] [--home <dir>]
 npm run syph -- chat "summarise the files in my workspace" [--model ollama:qwen3:8b]
 npm run syph -- eval [model] [--samples 2]
 npm run syph -- evolve [model]
+npm run syph -- cost [days] [--model <ref>]
 npm run syph -- export
 npm run syph -- home
 ```

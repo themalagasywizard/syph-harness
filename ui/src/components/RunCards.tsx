@@ -244,6 +244,7 @@ export function QuestionCard({
 
 const STOP_COPY: Partial<Record<StopReason, { title: string; text: string; action: string; message: string }>> = {
   budget: { title: "Paused at the run budget", text: "Progress is saved. Continue to pick up where it stopped.", action: "Continue", message: "Continue from where you stopped. Check the progress notes first." },
+  quota: { title: "Paused: the model plan's window is used up", text: "The work so far is saved. It continues by itself when the window resets, or continue now if you have credit again.", action: "Continue now", message: "Continue the task from your handover and the saved progress. Don't redo finished work." },
   repeated_error: { title: "Stopped: the same error came back", text: "Another identical attempt wouldn't help. Answer what it needs, or let it try a different way.", action: "Try a different approach", message: "Try a different approach to the error you hit. Don't repeat the same fix." },
   checks_failed: { title: "Checks still failing", text: "Syph tried to fix them and stopped. See the contract above for the output.", action: "Keep fixing", message: "The done-when checks are still failing. Keep fixing the cause." },
 };
@@ -307,7 +308,7 @@ export function StopCard({ reason, onContinue, disabled }: { reason?: StopReason
   if (!copy) return null;
   return (
     <div className={`stop-card ${reason}`}>
-      {reason === "budget" ? <PauseCircle size={17} /> : <AlertTriangle size={17} />}
+      {reason === "budget" || reason === "quota" ? <PauseCircle size={17} /> : <AlertTriangle size={17} />}
       <div className="sc-text"><b>{copy.title}</b><span className="hint">{copy.text}</span></div>
       <button className="btn primary sm" disabled={disabled} onClick={() => onContinue(copy.message)}><Play size={13} /> {copy.action}</button>
     </div>

@@ -1,0 +1,32 @@
+{
+  "id": "longtask-report-mini",
+  "input": "Write a short research brief, report.md in my workspace, that recommends which note-taking app Syph should integrate first. Use only the three sources in sources/ (S1 is quillnote.md, S2 is ledgerly.md, S3 is driftpad.md) and our constraints in product.md. Structure: a two-sentence answer first, a comparison table (price, platforms, encryption, citations, collaboration), a recommendation with the reasons and the risks, and a Sources section. Cite every fact with [S1], [S2] or [S3]; mark claims a source could not verify as unverified.",
+  "checks": [
+    {
+      "type": "tool_called",
+      "name": "write_file"
+    },
+    {
+      "type": "exec",
+      "command": "node -e \"const fs=require('fs');const r=fs.readFileSync('report.md','utf8');const need=['Quillnote','Ledgerly','Driftpad','[S1]','[S2]','[S3]'];const miss=need.filter(n=>!r.includes(n));const bad=(r.match(/\\[S(\\d+)\\]/g)||[]).filter(t=>!['[S1]','[S2]','[S3]'].includes(t));const sources=/^#+\\s*Sources/mi.test(r);if(miss.length||bad.length||!sources){console.error('missing',miss,'invented',bad,'sources',sources);process.exit(1)}\""
+    },
+    {
+      "type": "judge",
+      "file": "report.md",
+      "rubric": "1. Every number in the brief matches its cited source exactly (prices, user counts, storage, limits). 2. Nothing is claimed that the sources and product.md do not support, and Ledgerly's user count is marked unverified. 3. The recommendation follows from the constraints in product.md (Windows and Linux, citations, $10 per user budget) and names its trade-offs. 4. It opens with the answer and is concise. Score 10 only if all four hold."
+    }
+  ],
+  "createdAt": "2026-12-01T00:00:00.000Z",
+  "tags": [
+    "long-task",
+    "research",
+    "cost"
+  ],
+  "maxSteps": 40,
+  "files": {
+    "sources/quillnote.md": "# Quillnote pricing and usage (vendor page, retrieved 2026-11-20)\n\nQuillnote is a note-taking app with offline sync and an AI summariser.\n\n- Pricing: free tier; Pro at $8 per user per month; Teams at $14 per user per month.\n- Users: \"more than 4.2 million monthly active users\" (company blog, 2026-10-02).\n- Sync: end-to-end encrypted sync on Pro and Teams only.\n- AI summariser: included in Teams; a $5 per month add-on on Pro.\n- Platforms: Windows, macOS, iOS, Android. No Linux app.\n",
+    "sources/ledgerly.md": "# Ledgerly review (TechWeekly, 2026-09-14)\n\nLedgerly targets research teams. Our reviewer used it for three weeks.\n\n- Price: $11 per user per month, no free tier, 14-day trial.\n- Strength: citations. Every clipped web page keeps its URL and capture date, and exports a bibliography.\n- Weakness: search was slow on libraries over 20,000 notes (about 4 seconds per query in our test).\n- Users: Ledgerly told us it has \"about 600,000 paying users\". We could not verify this.\n- Platforms: web, Windows, macOS. Mobile apps are read-only.\n",
+    "sources/driftpad.md": "# Driftpad changelog and FAQ (official docs, 2026-11-05)\n\n- Driftpad 3.0 (2026-11-01) added real-time collaboration for up to 25 editors per note.\n- Pricing: free for personal use; Business at $6 per user per month, billed yearly.\n- Storage: 2 GB on the free plan, 100 GB per user on Business.\n- No end-to-end encryption; data is encrypted at rest.\n- Platforms: web, Windows, macOS, Linux, iOS, Android.\n- Open-source core under the MIT licence; hosted sync is proprietary.\n",
+    "product.md": "# Our product: Syph\n\nSyph is a desktop agent workbench. We are deciding which note-taking app to integrate first as a connector, so research notes made by Syph's agents land where a small research team already works. Constraints: the team uses Windows and Linux, cares about citations, and has a budget of $10 per user per month.\n"
+  }
+}

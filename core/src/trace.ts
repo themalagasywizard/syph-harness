@@ -25,6 +25,19 @@ export interface RunSummary {
   output: string;
   toolErrors: number;
   file: string;
+  /** Prompt tokens served from the provider's cache. */
+  cachedTokens?: number;
+  /** Model calls in the run. */
+  steps?: number;
+  /** Largest prompt one step sent, in tokens. */
+  peakContext?: number;
+  /** Times the run compacted its context. */
+  compactions?: number;
+  /** Done-when checks that passed, of those run at the end (absent when none ran). */
+  checks?: { passed: number; total: number };
+  stopReason?: string;
+  /** Share of the provider plan's window this run used, in percent points, when the plan reports it. */
+  quotaPct?: number;
 }
 
 export class Trace {
@@ -32,6 +45,10 @@ export class Trace {
   readonly file: string;
   readonly startedAt = now();
   private toolErrors = 0;
+  private steps = 0;
+  private peak = 0;
+  private compactions = 0;
+  private checks?: { passed: number; total: number };
 
   constructor(private home: Home, readonly meta: { kind: RunKind; model: string; strategy: string; chatId?: string; taskId?: string; projectId?: string; input: string }) {
     const dir = `traces/${today()}`;
@@ -47,10 +64,18 @@ export class Trace {
   event(e: AgentEvent | { type: string; [k: string]: unknown }) {
     if (e.type === "token") return; // tokens are reconstructable from messages; keep traces small
     if (e.type === "tool_result" && !(e as any).ok) this.toolErrors++;
+    if (e.type === "step") this.steps++;
+    if (e.type === "status") this.peak = Math.max(this.peak, Number((e as any).contextTokens) || 0);
+    if (e.type === "note" && /^Compacted the context/.test(String((e as any).text ?? ""))) this.compactions++;
+    if (e.type === "checks") {
+      const list = ((e as any).checks ?? []) as { status: string }[];
+      const ran = list.filter((c) => c.status !== "skipped");
+      this.checks = { passed: ran.filter((c) => c.status === "pass").length, total: ran.length };
+    }
     this.write({ ...e, at: now() });
   }
 
-  finish(r: { status: RunSummary["status"]; output: string; promptTokens: number; completionTokens: number; costUsd: number }): RunSummary {
+  finish(r: { status: RunSummary["status"]; output: string; promptTokens: number; completionTokens: number; costUsd: number; cachedTokens?: number; stopReason?: string; quotaPct?: number }): RunSummary {
     const summary: RunSummary = {
       runId: this.runId,
       ...this.meta,
@@ -64,6 +89,13 @@ export class Trace {
       output: r.output.slice(0, 4000),
       toolErrors: this.toolErrors,
       file: this.file,
+      cachedTokens: r.cachedTokens ?? 0,
+      steps: this.steps,
+      peakContext: this.peak,
+      compactions: this.compactions,
+      ...(this.checks ? { checks: this.checks } : {}),
+      ...(r.stopReason ? { stopReason: r.stopReason } : {}),
+      ...(r.quotaPct !== undefined ? { quotaPct: r.quotaPct } : {}),
     };
     this.write({ type: "summary", ...summary });
     appendFileSync(this.home.path("traces/index.jsonl"), JSON.stringify(summary) + "\n");

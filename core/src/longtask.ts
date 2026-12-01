@@ -6,7 +6,8 @@
 import { z } from "zod";
 import type { Home } from "./home.ts";
 import { runShell } from "./tools/builtin.ts";
-import { defineTool, type ToolContext } from "./tools/types.ts";
+import { toolSpec } from "./tools/registry.ts";
+import { defineTool, type Tool, type ToolContext } from "./tools/types.ts";
 import type { CheckResult, Contract, PlanStep } from "./types.ts";
 import { headTail, now, readJson, writeJson, writeText } from "./util.ts";
 export { globToRegExp, scopeViolation } from "./scope.ts";
@@ -144,11 +145,17 @@ export const askUserTool = defineTool({
 
 export const longTaskTools = [setContractTool, noteProgressTool, askUserTool];
 
-/** The model loads connector and MCP tools by need, so they don't cost tokens on every step. */
-export function findToolsTool(hidden: (ctx: ToolContext) => { name: string; description: string }[]) {
+/**
+ * The model loads connector and MCP tools by need, so they don't cost tokens on every step.
+ * With `stable` (the default), found tools are not added to the tool list, which would change the
+ * cached prefix of every later request: find_tools shows their parameters and use_tool calls them.
+ */
+export function findToolsTool(hidden: (ctx: ToolContext) => Tool[], stable = false) {
   return defineTool({
     name: "find_tools",
-    description: "Load tools for connected apps and MCP servers (email, calendar, files, issues…). Describe what you need in a few words; matching tools become available on your next step.",
+    description: stable
+      ? "Find tools for connected apps and MCP servers (email, calendar, files, issues…) that aren't in your tool list. Describe what you need in a few words; it shows the matching tools with their parameters. Call one with use_tool."
+      : "Load tools for connected apps and MCP servers (email, calendar, files, issues…). Describe what you need in a few words; matching tools become available on your next step.",
     schema: z.object({ query: z.string().min(2).max(200) }),
     permission: "auto",
     run: ({ query }, ctx) => {
@@ -156,10 +163,32 @@ export function findToolsTool(hidden: (ctx: ToolContext) => { name: string; desc
       if (!all.length) return "Every tool is already loaded.";
       const words = query.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1);
       const score = (t: { name: string; description: string }) => words.reduce((n, w) => n + (t.name.toLowerCase().includes(w) ? 3 : 0) + (t.description.toLowerCase().includes(w) ? 1 : 0), 0);
-      const hits = all.map((t) => ({ t, n: score(t) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 12).map((x) => x.t);
+      const hits = all.map((t) => ({ t, n: score(t) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, stable ? 6 : 12).map((x) => x.t);
       if (!hits.length) return `No tool matches "${query}". Groups available: ${[...new Set(all.map((t) => t.name.split(/__|_/)[0]))].join(", ")}. Try one of those words.`;
+      if (stable) {
+        const shown = hits.map((t) => {
+          const spec = toolSpec(t);
+          return `- ${t.name}: ${t.description.split("\n")[0].slice(0, 200)}\n  parameters: ${JSON.stringify(spec.parameters)}`;
+        });
+        return `Found ${hits.length} tool${hits.length === 1 ? "" : "s"}. Call one with use_tool({"name": "<tool>", "arguments": {...}}):\n${shown.join("\n")}`;
+      }
       ctx.hooks.loadTools?.(hits.map((t) => t.name));
       return `Loaded ${hits.length} tool${hits.length === 1 ? "" : "s"}, usable from your next step:\n${hits.map((t) => `- ${t.name}: ${t.description.split("\n")[0].slice(0, 160)}`).join("\n")}`;
+    },
+  });
+}
+
+/** Call a tool that find_tools found, without adding it to the tool list (see findToolsTool). */
+export function useToolTool(hidden: (ctx: ToolContext) => Tool[], execute: (name: string, args: string, ctx: ToolContext) => Promise<{ ok: boolean; result: string }>) {
+  return defineTool({
+    name: "use_tool",
+    description: "Call a tool that find_tools showed you (connected apps, MCP servers and other on-demand tools). Pass its exact name and its arguments as an object.",
+    schema: z.object({ name: z.string().min(1).max(200), arguments: z.record(z.string(), z.unknown()).default({}) }),
+    permission: "auto",
+    run: async ({ name, arguments: args }, ctx) => {
+      if (name === "use_tool" || name === "find_tools") return `Error: call ${name} directly.`;
+      if (!hidden(ctx).some((t) => t.name === name)) return `Error: "${name}" is not an on-demand tool. If it is in your tool list, call it directly; otherwise use find_tools to look it up.`;
+      return (await execute(name, JSON.stringify(args ?? {}), ctx)).result;
     },
   });
 }
