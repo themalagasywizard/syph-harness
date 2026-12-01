@@ -36,7 +36,11 @@ async function main() {
     }
     case "chat": {
       const model = flag("model");
+      // --folder <path> (repeatable) links a folder to this chat read-only, as the folder button does in the app.
+      const folders: string[] = [];
+      for (let f = flag("folder"); f !== undefined; f = flag("folder")) folders.push(f);
       const chat = store.createChat(h.home, { title: "CLI" });
+      for (const path of folders) h.linkFolder({ chatId: chat.id, path, access: "read" });
       await h.chat(chat.id, args.join(" "), {
         model,
         emit: (e) => {
@@ -75,7 +79,7 @@ async function main() {
       console.log(h.home.root);
       break;
     default:
-      console.log("Usage: syph [serve|chat <text>|eval [model]|evolve [model]|export|home] [--home <dir>] [--port <n>] [--model <ref>]");
+      console.log("Usage: syph [serve|chat <text>|eval [model]|evolve [model]|export|home] [--home <dir>] [--port <n>] [--model <ref>] [--folder <path>]");
   }
   await h.close();
 }
