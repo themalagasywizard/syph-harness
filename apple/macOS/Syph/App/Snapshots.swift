@@ -41,7 +41,20 @@ enum Snapshots {
             print(text)
             exit(2)
         }
+        // Heartbeats from a background thread: they show whether the main queue and the main actor still run.
+        let progressFile = progress
+        DispatchQueue.global().async {
+            for i in 1...20 {
+                sleep(10)
+                DispatchQueue.main.async { step("main queue alive (\(i * 10) s)") }
+                Task { @MainActor in step("main actor alive (\(i * 10) s)") }
+                let line = "\(Date().formatted(.iso8601)) background tick \(i * 10) s\n"
+                if let f = progressFile, let h = try? FileHandle(forWritingTo: f) { _ = try? h.seekToEnd(); h.write(line.data(using: .utf8)!); try? h.close() }
+            }
+        }
         let app = MacModel.shared
+        step("scheduling the start")
+        DispatchQueue.main.async { step("main queue ran the first block") }
         Task { @MainActor in
             step("starting the engine")
             await app.start()

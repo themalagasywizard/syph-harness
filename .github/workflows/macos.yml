@@ -92,6 +92,8 @@ jobs:
               grep -E "\(in Syph\)" shots/sample.txt | sed -E 's/^[ +!:|]*//' | sort | uniq -c | sort -rn | head -60 | cut -c1-240
               echo "--- SwiftUI view types on the stack"
               grep -oE "[A-Za-z]+View[A-Za-z]*<[^ ]{0,160}|in Syph\) [^\[]*" shots/sample.txt | sort | uniq -c | sort -rn | head -30 | cut -c1-240
+              echo "--- main thread (frames with 3 or more samples)"
+              awk '/Call graph:/{f=1} f && /Thread_/{n++} f && n==1' shots/sample.txt | awk '{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+$/){ if($i>=3) print; break }}' | sed -E 's/^([ +!:|]{0,60})[ +!:|]*/\1/' | head -220 | cut -c1-230
               echo "--- top of stack"
               awk '/Sort by top of stack/{f=1} f' shots/sample.txt | head -40 | cut -c1-200
             fi
