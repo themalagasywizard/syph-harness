@@ -51,11 +51,7 @@ export class ToolRegistry {
     const hidden = new Set(this.hidden(ctx).map((t) => t.name));
     return this.list()
       .filter((t) => this.permissionOf(t) !== "deny" && !hidden.has(t.name))
-      .map((t) => {
-        const schema = (t.jsonSchema ? { ...t.jsonSchema } : z.toJSONSchema(t.schema, { io: "input" })) as Record<string, unknown>;
-        delete schema.$schema;
-        return { name: t.name, description: t.description, parameters: schema };
-      });
+      .map(toolSpec);
   }
 
   /** Validate, check permission, run. Errors come back as text so the model can recover. */
@@ -90,4 +86,11 @@ export class ToolRegistry {
       return { ok: false, result: `Error: ${(e as Error).message}`, args };
     }
   }
+}
+
+/** A tool as the model is shown it: name, description and JSON-schema parameters. */
+export function toolSpec(t: Tool): ToolSpec {
+  const schema = (t.jsonSchema ? { ...t.jsonSchema } : z.toJSONSchema(t.schema, { io: "input" })) as Record<string, unknown>;
+  delete schema.$schema;
+  return { name: t.name, description: t.description, parameters: schema };
 }

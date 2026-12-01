@@ -77,15 +77,47 @@ export function shrinkToolResults(messages: ChatMessage[], keepLast: number, kee
   return messages.map((m, i) => (old.has(i) && m.content ? { ...m, content: elideToolResult(m.content, keep) } : m));
 }
 
+/**
+ * How much context a run may hold before it compacts. Long runs on 1M-token models used to grow to
+ * 60% of the window (600K tokens) and re-send all of it on every step; quality drops long before
+ * that and subscription plans weigh every request by its context length. A profile's
+ * `workingBudget`, then the config's, then 128K; never more than 60% of the window.
+ */
+export function workingBudget(home: Home, model: string): number {
+  const profile = getProfile(home, model);
+  const want = profile.workingBudget ?? home.config().agent?.workingBudget ?? DEFAULT_WORKING_BUDGET;
+  const cap = Math.floor(profile.contextWindow * 0.6);
+  return Math.max(Math.min(4000, cap), Math.min(cap, want > 0 ? want : cap));
+}
+
+export const DEFAULT_WORKING_BUDGET = 128_000;
+/** After a compaction the context should be about this share of the working budget. */
+export const COMPACT_TARGET = 0.35;
+
+/**
+ * Thinking a provider sent back (MiniMax reasoning_content) is only needed for the tool chain in
+ * progress. Older thinking is dropped when history is saved or compacted, so it isn't re-sent forever.
+ */
+export function stripReasoning(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((m) => {
+    if (!m.reasoning_content) return m;
+    const { reasoning_content: _r, ...rest } = m;
+    return rest;
+  });
+}
+
 /** Token estimate of a message list. */
-export const historyTokens = (ms: ChatMessage[]) => ms.reduce((n, m) => n + estimateTokens((m.content ?? "") + JSON.stringify(m.tool_calls ?? "")), 0);
+export const historyTokens = (ms: ChatMessage[]) =>
+  ms.reduce((n, m) => n + estimateTokens((m.content ?? "") + JSON.stringify(m.tool_calls ?? "") + (m.reasoning_content ?? "")) + (m.images?.length ?? 0) * 1500, 0);
 
 /**
  * Keep the history inside the model's window. Older turns are replaced by a summary produced
  * by `summarise`, never silently dropped. Tool-call/result pairs are kept together.
  */
-export async function compactHistory(history: ChatMessage[], window: number, summarise: (text: string) => Promise<string>, onStart?: () => void): Promise<ChatMessage[]> {
-  const limit = Math.floor(window * 0.6);
+export async function compactHistory(history: ChatMessage[], window: number, summarise: (text: string) => Promise<string>, onStart?: () => void, budget?: number): Promise<ChatMessage[]> {
+  // With a working budget, compact past it and keep about a third of it; otherwise the old 60% / 30% of the window.
+  const limit = budget ?? Math.floor(window * 0.6);
+  const keep = budget ? budget * COMPACT_TARGET : window * 0.3;
   if (historyTokens(history) <= limit) return history;
   onStart?.();
   // Find a cut point on a user message, keeping roughly the last third of the window.
@@ -93,7 +125,7 @@ export async function compactHistory(history: ChatMessage[], window: number, sum
   let tokens = 0;
   for (let i = history.length - 1; i >= 0; i--) {
     tokens += historyTokens([history[i]]);
-    if (tokens > window * 0.3 && history[i].role === "user") {
+    if (tokens > keep && history[i].role === "user") {
       keepFrom = i;
       break;
     }

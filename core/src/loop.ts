@@ -1,10 +1,11 @@
 // The agent loop: call the model, run the tools it asks for, feed results back, repeat.
 // Deliberately small. Everything clever lives in context, tools and strategies. The loop owns
 // the exits, though: a budget, a stop on repeated errors, and room for the user to steer.
-import { historyTokens, shrinkToolResults } from "./context.ts";
+import { COMPACT_TARGET, historyTokens, shrinkToolResults, stripReasoning, workingBudget } from "./context.ts";
 import type { Home } from "./home.ts";
+import { asCreditsError } from "./providers/client.ts";
 import { BudgetError, complete, type BudgetCategory } from "./providers/llm.ts";
-import { getProfile } from "./providers/models.ts";
+import { getProfile, resolveModel } from "./providers/models.ts";
 import type { ToolRegistry } from "./tools/registry.ts";
 import type { ToolContext } from "./tools/types.ts";
 import type { AgentEvent, ChatMessage, StopReason, Usage, UserQuestion } from "./types.ts";
@@ -28,6 +29,13 @@ export interface AgentRun {
   emit?: (e: AgentEvent) => void;
   /** Messages the user sent while the run was working. Drained at each step boundary. */
   inbox?: () => string[];
+  /**
+   * Checked before each step: a reason to pause when the provider plan's window is nearly used up
+   * (the run then ends with stop reason "quota" and a handover), or null to go on.
+   */
+  quota?: () => Promise<string | null>;
+  /** Model for the summaries written when the context is compacted. Default: the run's model. */
+  helperModel?: string;
 }
 
 export interface AgentResult {
@@ -60,6 +68,10 @@ const REPEATABLE = new Set(["update_plan", "note_progress", "set_contract"]);
 const EDITS = new Set(["write_file", "edit_file"]);
 /** Bookkeeping: these record intent but change nothing. A run of steps with only these is a stall. */
 const BOOKKEEPING = new Set(["update_plan", "note_progress", "set_contract"]);
+/** After these tools, the next step only follows up (a write landed, a note was saved): little thinking needed. */
+const MECHANICAL = new Set(["write_file", "edit_file", "note_progress", "update_plan", "set_contract", "find_tools", "read_skill", "list_files", "stop_command"]);
+const EFFORT_RANK: Record<string, number> = { low: 1, medium: 2, high: 3, xhigh: 4, max: 5 };
+
 /** Steps of bookkeeping only before the harness tells the model to act, and before it stops the run. */
 export const IDLE_NUDGE = 3;
 export const IDLE_STOP = 8;
@@ -80,10 +92,21 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
   const limits = () => {
     long = !fixed && !!run.isLong?.();
     return long
-      ? { steps: a.longSteps ?? 0, usd: run.budget?.usd ?? a.maxUsdPerLongRun ?? 0, ms: (run.budget?.minutes ?? a.longMinutes ?? 0) * 60_000 }
-      : { steps: run.maxSteps ?? a.shortSteps ?? 30, usd: run.budget?.usd ?? a.maxUsdPerRun ?? 0, ms: (run.budget?.minutes ?? a.maxMinutes ?? 0) * 60_000 };
+      ? { steps: a.longSteps ?? 0, usd: run.budget?.usd ?? a.maxUsdPerLongRun ?? 0, ms: (run.budget?.minutes ?? a.longMinutes ?? 0) * 60_000, tokens: a.maxPromptTokensPerRun ?? 0 }
+      : { steps: run.maxSteps ?? a.shortSteps ?? 30, usd: run.budget?.usd ?? a.maxUsdPerRun ?? 0, ms: (run.budget?.minutes ?? a.maxMinutes ?? 0) * 60_000, tokens: a.maxPromptTokensPerRun ?? 0 };
   };
   const window = getProfile(run.home, run.model).contextWindow;
+  // Compact past the working budget, down to about a third of it, then leave the prefix alone
+  // until the budget is reached again (re-cutting old messages every step defeats prompt caching).
+  const budget = workingBudget(run.home, run.model);
+  let lastCompactStep = -Infinity;
+  const provider = (() => {
+    try {
+      return resolveModel(run.model, run.home).provider;
+    } catch {
+      return "";
+    }
+  })();
   const specs = () => (run.tools && run.ctx ? run.tools.specs(run.ctx) : undefined);
   const started = Date.now();
   let emptyRetries = 0;
@@ -93,6 +116,8 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
   // A tool (ask_user) can end the turn once this step's tools have run.
   let endTurn: { reason: StopReason; question?: AgentResult["question"] } | null = null;
   let pendingImages: string[] = [];
+  // Screenshot messages the model has not answered yet. Once it has, the image is swapped for a note.
+  let shownImages: ChatMessage[] = [];
   const ctx: ToolContext | undefined =
     run.ctx && {
       ...run.ctx,
@@ -130,25 +155,60 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
         messages.push({ role: "user", content: `[Harness] This request has taken ${lim.steps} steps. If more work remains, call update_plan now with the remaining steps (that switches you to long-task mode and you keep going until it's done). If you are done, give the final answer.` });
         emit({ type: "note", text: "This is taking a while: asking Syph to plan the rest." });
       } else {
-        const over = stepsOver ? `${lim.steps} steps` : lim.usd > 0 && usage.costUsd >= lim.usd ? `$${lim.usd.toFixed(2)} of spend` : lim.ms > 0 && Date.now() - started >= lim.ms ? `${Math.round(lim.ms / 60_000)} minutes` : null;
+        const over = stepsOver
+          ? `${lim.steps} steps`
+          : lim.usd > 0 && usage.costUsd >= lim.usd
+            ? `$${lim.usd.toFixed(2)} of spend`
+            : lim.tokens > 0 && usage.promptTokens >= lim.tokens
+              ? `${Math.round(lim.tokens / 1000)}K prompt tokens`
+              : lim.ms > 0 && Date.now() - started >= lim.ms
+                ? `${Math.round(lim.ms / 60_000)} minutes`
+                : null;
         if (over) {
           stopReason = "budget";
           finalNudge = `You have reached this run's budget (${over}). Stop working now. Reply with a short status: what is done, what is left, and the next step. Your progress is saved, and the user can press Continue.`;
+        } else if (step > 1 && run.quota) {
+          const pause = await run.quota().catch(() => null);
+          if (pause) {
+            stopReason = "quota";
+            finalNudge = `${pause} Stop working now and write a handover for the next session: what is done (with file paths), what is in progress, and the exact next step. Don't call tools. The run continues from your handover when the plan resets.`;
+            emit({ type: "note", text: pause });
+          }
         }
       }
     }
     const lastStep = !!finalNudge;
     if (lastStep && messages.at(-1)?.content !== finalNudge) messages.push({ role: "user", content: finalNudge });
 
-    // Keep the context lean inside a long turn: old tool output becomes a short stub.
+    // Keep the context inside the working budget. One compaction takes it well below the budget
+    // (hysteresis), so the cached prefix then stays byte-identical for many steps.
     const used = Math.max(lastPrompt, historyTokens(messages));
-    if (used > window * 0.6) {
-      messages = shrinkToolResults(messages, 6, 1200);
-      if (historyTokens(messages) > window * 0.8) messages = shrinkToolResults(messages, 2, 300);
+    const nearFull = used > window * 0.8;
+    if (used > budget && (step - lastCompactStep >= 5 || nearFull)) {
+      const target = budget * COMPACT_TARGET;
+      const before = messages.length;
+      messages = compactImages(stripReasoning(messages.slice(0, -8)).concat(messages.slice(-8)));
+      messages = shrinkToolResults(messages, 4, 800);
+      if (historyTokens(messages) > target) messages = shrinkToolResults(messages, 2, 300);
       // Hours-long runs outgrow even stubs: fold the older middle of the run into a summary.
       // The contract and progress live in the system prompt and the progress file, so they survive.
-      if (historyTokens(messages) > window * 0.7) messages = await foldMiddle(run, messages, start, usage);
-      emit({ type: "note", text: "Trimmed older tool output to keep the context small." });
+      if (historyTokens(messages) > target) messages = await foldMiddle(run, messages, start, usage);
+      // foldMiddle may have shortened the list: messages added by this run start no later than before.
+      if (messages.length < before) shownImages = shownImages.filter((m) => messages.includes(m));
+      lastCompactStep = step;
+      lastPrompt = 0; // the last reported prompt size no longer applies
+      emit({ type: "note", text: `Compacted the context from about ${Math.round(used / 1000)}K tokens to ${Math.round(historyTokens(messages) / 1000)}K.` });
+    }
+
+    // Think less on a step that only follows up on a write or a note, when the plan weighs effort.
+    let effort: string | undefined;
+    if (a.effortBySteps !== false && !lastStep) {
+      const prev = [...messages].reverse().find((m) => m.role === "assistant");
+      const conf = config.defaults.effort;
+      const weighs = (conf && conf !== "auto" && (EFFORT_RANK[conf] ?? 0) > 1) || ((!conf || conf === "auto") && provider === "minimax");
+      const followUp = messages.at(-1)?.role === "tool" && !!prev?.tool_calls?.length && prev.tool_calls.every((c) => MECHANICAL.has(c.function.name));
+      const failed = messages.slice(-(prev?.tool_calls?.length ?? 0)).some((m) => m.role === "tool" && /^Error\b/.test(m.content ?? ""));
+      if (weighs && followUp && !failed) effort = "low";
     }
 
     let res;
@@ -156,7 +216,10 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
       res = await complete(run.home, {
         model: run.model,
         messages,
-        tools: lastStep ? undefined : specs(),
+        // The last step keeps the same tools (a stable, cached prefix) and is told not to call them.
+        tools: specs(),
+        toolChoice: lastStep ? "none" : undefined,
+        effort,
         temperature: run.temperature,
         category: run.category,
         signal: run.signal,
@@ -164,9 +227,19 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
       });
     } catch (e) {
       // The daily budget ran out mid-run: end with a status, not an error, so the work can resume.
-      if (!(e instanceof BudgetError) || step === 1) throw e;
-      stopReason = "budget";
-      const text = `Paused: ${e.message} Progress so far is saved; raise the daily budget in Settings or continue tomorrow.`;
+      if (e instanceof BudgetError && step > 1) {
+        stopReason = "budget";
+        const text = `Paused: ${e.message} Progress so far is saved; raise the daily budget in Settings or continue tomorrow.`;
+        messages.push({ role: "assistant", content: text });
+        emit({ type: "token", text });
+        return result(text);
+      }
+      // The provider's balance or plan window ran out mid-run: keep the run's work (its messages are
+      // returned and saved) instead of throwing it away, so the next window resumes, not restarts.
+      const credits = step > 1 ? asCreditsError(e, provider) : null;
+      if (!credits) throw e;
+      stopReason = "quota";
+      const text = `Paused: ${credits.message} The work so far is saved and continues from here when the plan resets or credit is added.`;
       messages.push({ role: "assistant", content: text });
       emit({ type: "token", text });
       return result(text);
@@ -184,6 +257,12 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
     }
     messages.push(assistant);
     emit({ type: "message", message: assistant });
+    // The model has now seen the screenshots sent before this step: keep what it said, drop the pixels.
+    if (shownImages.length) {
+      const seen = new Set(shownImages);
+      messages = messages.map((m) => (seen.has(m) ? { ...m, images: undefined, content: `${m.content ?? ""}\n[The screenshot was removed after you looked at it, to save context. Take a new one if you need to see it again.]` } : m));
+      shownImages = [];
+    }
 
     if (!assistant.tool_calls?.length) {
       if (!res.content.trim() && emptyRetries++ < 1) {
@@ -247,11 +326,13 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
       const imgs = pendingImages.splice(0);
       const prof = getProfile(run.home, run.model);
       if (prof.vision !== false) {
-        messages.push({
+        const shot: ChatMessage = {
           role: "user",
-          content: "[In-app browser screenshot attached for visual inspection. Check layout, alignment, contrast, and polish, then fix any issues.]",
+          content: "[In-app browser screenshot attached for visual inspection. Check layout, alignment, contrast, and polish, then fix any issues. Write down what you see: the image is removed after this step.]",
           images: imgs,
-        });
+        };
+        messages.push(shot);
+        shownImages.push(shot);
       }
     }
 
@@ -275,14 +356,15 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
     } else if (!stuck && !finalNudge && idleSteps > 0 && idleSteps % IDLE_NUDGE === 0) {
       // Often the tool it means to call isn't loaded. Load any hidden tool it named, then insist.
       const said = messages.slice(-idleSteps * 3).map((m) => `${m.content ?? ""} ${(m.tool_calls ?? []).map((c) => c.function.arguments).join(" ")}`).join(" ");
+      const stable = a.stableTools !== false;
       const named = run.tools && ctx ? run.tools.hidden(ctx).filter((t) => said.includes(t.name)).map((t) => t.name) : [];
-      if (named.length) ctx?.hooks.loadTools?.(named);
+      if (named.length && !stable) ctx?.hooks.loadTools?.(named);
       const avail = new Set((specs() ?? []).map((t) => t.name).concat(named));
       const missing = [...new Set(said.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g) ?? [])].filter((n) => !avail.has(n) && !BOOKKEEPING.has(n) && /_(write|send|create|update|append|delete|post|put|insert|upload)$|^(write|send|create|update|append)_/.test(n));
       emit({ type: "note", text: `Syph only wrote notes for ${idleSteps} steps. Asking it to act.` });
       messages.push({
         role: "user",
-        content: `[Harness] You have recorded notes for ${idleSteps} steps in a row without doing the work. Stop taking notes. Your next reply must be the real tool call${named.length ? ` (now loaded: ${named.join(", ")})` : ""}.${missing.length ? ` ${missing.join(", ")} is not one of your tools: call find_tools to load it, or use the tool you have that does it.` : ""} If you cannot make the call (no such tool, the data is too big, an error), say so plainly in your reply instead.`,
+        content: `[Harness] You have recorded notes for ${idleSteps} steps in a row without doing the work. Stop taking notes. Your next reply must be the real tool call${named.length ? (stable ? ` (call ${named.join(", ")} through use_tool)` : ` (now loaded: ${named.join(", ")})`) : ""}.${missing.length ? ` ${missing.join(", ")} is not one of your tools: call find_tools to load it, or use the tool you have that does it.` : ""} If you cannot make the call (no such tool, the data is too big, an error), say so plainly in your reply instead.`,
       });
     }
     if (stuck && !finalNudge && long && ++stuckCount < 3) {
@@ -309,7 +391,7 @@ async function foldMiddle(run: AgentRun, messages: ChatMessage[], start: number,
   const text = middle.map((m) => `${m.role}${m.name ? `(${m.name})` : ""}: ${(m.content ?? "").slice(0, 1500)}${m.tool_calls ? ` [called ${m.tool_calls.map((c) => `${c.function.name} ${c.function.arguments.slice(0, 200)}`).join("; ")}]` : ""}`).join("\n").slice(0, 60_000);
   try {
     const r = await complete(run.home, {
-      model: run.model,
+      model: run.helperModel || run.model,
       category: run.category,
       signal: run.signal,
       messages: [
@@ -322,4 +404,9 @@ async function foldMiddle(run: AgentRun, messages: ChatMessage[], start: number,
   } catch {
     return messages;
   }
+}
+
+/** Old screenshots become a note: an image costs about as much as a page of text on every step. */
+function compactImages(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((m) => (m.images?.length ? { ...m, images: undefined, content: `${m.content ?? ""}\n[Image removed to save context.]` } : m));
 }

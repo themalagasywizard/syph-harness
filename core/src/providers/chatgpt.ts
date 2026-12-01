@@ -343,7 +343,7 @@ export function buildCodexBody(req: CompletionRequest, instructions: string | nu
     instructions: instr || "You are a helpful assistant.",
     input: items,
     tools: (req.tools ?? []).map((t) => ({ type: "function", name: t.function.name, description: t.function.description, parameters: t.function.parameters, strict: false })),
-    tool_choice: "auto",
+    tool_choice: req.toolChoice ?? "auto",
     parallel_tool_calls: true,
     reasoning: { ...(effort ? { effort } : {}), summary: "auto" },
     store: false,

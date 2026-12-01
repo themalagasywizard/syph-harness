@@ -7,6 +7,8 @@ export interface CompletionRequest {
   model: string;
   messages: ChatMessage[];
   tools?: { type: "function"; function: { name: string; description: string; parameters: unknown } }[];
+  /** "none" keeps the tools in the request (so the cached prefix stays the same) but forbids calling them. */
+  toolChoice?: "auto" | "none";
   temperature?: number;
   maxTokens?: number;
   jsonMode?: boolean;
@@ -131,7 +133,10 @@ async function once(req: CompletionRequest): Promise<CompletionResult> {
     body.usage = { include: true }; // OpenRouter: report cost
     if (req.jsonMode) body.response_format = { type: "json_object" };
   }
-  if (req.tools?.length) body.tools = req.tools;
+  if (req.tools?.length) {
+    body.tools = req.tools;
+    if (req.toolChoice) body.tool_choice = req.toolChoice;
+  }
 
   // A stream that goes silent for 3 minutes is dead: fail loudly instead of hanging the chat.
   const idle = new AbortController();

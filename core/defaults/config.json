@@ -12,12 +12,13 @@
     "taskModel": "openrouter:deepseek/deepseek-v4.1-flash",
     "frontendModel": "",
     "reflectorModel": "openrouter:deepseek/deepseek-v4-pro",
-    "judgeModel": "openrouter:deepseek/deepseek-v4-pro"
+    "judgeModel": "openrouter:deepseek/deepseek-v4-pro",
+    "helperModel": ""
   },
   "budgets": { "dailyUsd": { "chat": 2, "tasks": 1, "evolve": 2 }, "geminiMonthlyCreditUsd": 10 },
   "approval": { "autoAccept": { "memory": false, "skill": false }, "yolo": false, "yoloTasks": false, "allowCommands": [], "taskCommands": [] },
   "evolve": { "samplesPerCase": 2, "maxAttempts": 3, "heldOutFraction": 0.2 },
   "killSwitch": false,
   "mcpServers": [],
-  "agent": { "shortSteps": 30, "maxUsdPerRun": 0.5, "maxMinutes": 30, "longSteps": 0, "longMinutes": 0, "maxUsdPerLongRun": 0, "reviewAfterErrors": 4, "gitCheckpoints": true, "lazyTools": true, "maxThreads": 3, "coordinatorWakesPerHour": 6, "threadBriefs": true }
+  "agent": { "shortSteps": 30, "maxUsdPerRun": 0.5, "maxMinutes": 30, "longSteps": 0, "longMinutes": 0, "maxUsdPerLongRun": 0, "reviewAfterErrors": 4, "gitCheckpoints": true, "lazyTools": true, "maxThreads": 3, "coordinatorWakesPerHour": 6, "threadBriefs": true, "workingBudget": 128000, "maxPromptTokensPerRun": 0, "quotaReservePct": 3, "autoResume": true, "effortBySteps": true, "stableTools": true }
 }
