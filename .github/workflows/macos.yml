@@ -88,7 +88,12 @@ jobs:
             # If the app hasn't got past launch in 45 s, record where its main thread is.
             if [ $i -eq 45 ] && ! grep -q "engine ready" shots/progress.txt 2>/dev/null; then
               sample $PID 3 -file shots/sample.txt >/dev/null 2>&1 || true
-              echo "--- main thread at 45 s"; awk '/Call graph:/{f=1} f' shots/sample.txt | head -150 | cut -c1-220
+              echo "--- Syph frames on the stack at 45 s"
+              grep -E "\(in Syph\)" shots/sample.txt | sed -E 's/^[ +!:|]*//' | sort | uniq -c | sort -rn | head -60 | cut -c1-240
+              echo "--- SwiftUI view types on the stack"
+              grep -oE "[A-Za-z]+View[A-Za-z]*<[^ ]{0,160}|in Syph\) [^\[]*" shots/sample.txt | sort | uniq -c | sort -rn | head -30 | cut -c1-240
+              echo "--- top of stack"
+              awk '/Sort by top of stack/{f=1} f' shots/sample.txt | head -40 | cut -c1-200
             fi
             sleep 1
           done
