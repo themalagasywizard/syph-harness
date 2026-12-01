@@ -138,8 +138,8 @@ export function Sidebar({ view, collapsed, toggle }: { view: View; collapsed: bo
       </div>
 
       <div className="sidebar-foot nav">
-        {item(false, () => go({ kind: "settings" }), <Smartphone size={18} />, "Connect phone")}
-        {item(view.kind === "settings", () => go({ kind: "settings" }), <Settings size={18} />, "Settings")}
+        {item(view.kind === "phone" || (view.kind === "settings" && view.section === "phone"), () => go({ kind: "phone" }), <Smartphone size={18} />, "Connect phone")}
+        {item(view.kind === "settings" && view.section !== "phone", () => go({ kind: "settings" }), <Settings size={18} />, "Settings")}
       </div>
     </aside>
   );
