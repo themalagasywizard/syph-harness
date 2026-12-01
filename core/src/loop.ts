@@ -56,6 +56,8 @@ export const STEER_PREFIX = "[Message from the user while you were working]\n";
 
 /** Tools whose repeated identical calls are expected (they report state, not do work). */
 const REPEATABLE = new Set(["update_plan", "note_progress", "set_contract"]);
+/** File edits. After one, running the same build or test again is a new attempt, not a loop. */
+const EDITS = new Set(["write_file", "edit_file"]);
 /** Bookkeeping: these record intent but change nothing. A run of steps with only these is a stall. */
 const BOOKKEEPING = new Set(["update_plan", "note_progress", "set_contract"]);
 /** Steps of bookkeeping only before the harness tells the model to act, and before it stops the run. */
@@ -236,6 +238,7 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
         }
         if (n >= 3) stuck = `${name} was called three times with the same arguments`;
       }
+      if (ok && EDITS.has(name)) for (const sig of [...calls.keys()]) if (!sig.startsWith(`${name}:`)) calls.delete(sig);
       emit({ type: "tool_result", id: call.id, name, ok, result, ms: Date.now() - t0 });
       messages.push({ role: "tool", tool_call_id: call.id, name, content: result });
     }

@@ -79,7 +79,7 @@ Syph keeps long work on track with the harness, not with longer prompts:
 - **Contract.** For a big job Syph writes a contract: the goal, the paths it may change, the paths it must never touch, and *done when* checks, which are commands such as `npm test`. It sits behind the **Contract** button in the chat header, where you can edit it, and every ongoing contract is listed on the Tasks page. Writes outside the scope are refused.
 - **Checks, not claims.** When the work is finished, Syph runs the done-when commands itself and shows the exit codes in the contract card. If one fails, the real output goes back to the agent so it fixes the cause.
 - **Progress outside the chat.** Decisions, dead ends and finished steps are saved to a progress file (in `~/.syph/progress/`). Every turn reads it, so nothing is lost when old messages are trimmed, and scheduled Tasks resume where the last run stopped.
-- **Exits.** Limits live in Settings → Long tasks. The daily chat budget still applies and pauses a run gracefully. If the same error comes back, Syph tries a different approach, then stops and says what it needs instead of burning tokens. A run with many failed calls is reviewed and a fix is proposed in Evolve.
+- **Exits.** Limits live in Settings → Long tasks. The daily chat budget still applies and pauses a run gracefully. If the same error comes back, Syph tries a different approach, then stops and says what it needs instead of burning tokens. Running the same build or tests again after editing a file counts as a new attempt, not a loop. A run with many failed calls is reviewed and a fix is proposed in Evolve.
 - **Steer while it works.** Messages you send during a run reach the agent at its next step. When it needs a decision, it asks with answer buttons.
 - **Checkpoints.** After each finished plan step in a linked repo, Syph saves a checkpoint commit on `refs/syph/checkpoints/`. Your branch is never touched and nothing is pushed.
 - **Lean context.** Old tool output is cut down to a short stub, file reads come in pages, and app and MCP tools are loaded only when a chat asks for them. Anthropic and Gemini models through OpenRouter use prompt caching, and the status line shows how much was cached.
@@ -96,6 +96,12 @@ Every file a chat creates or changes shows up under the answer as a card. That c
 - **Show in folder**, which opens File Explorer with the file selected.
 
 The **N files** button at the top of a chat lists every file in that chat. A project page shows the project's folder (**Open folder**), its connected repositories, and a **Files** tab where any file can be previewed or opened. Files are saved in the project's folder, or in `%USERPROFILE%\.syph\workspace` for chats without a project.
+
+### Research reports
+
+Ask for in-depth research, such as a market or competitor landscape with ratings and recommendations, and Syph writes it up as a designed PDF report: a cover, contents, an executive summary, charts, numbered sources and PDF bookmarks. Two skills that come with Syph do this. `research-report-pdf` holds the method (framing, research with sources, ratings, writing, proofreading) and the design, and `research-report-kit` holds the build scripts.
+
+The build needs Python 3.9 or newer (`winget install Python.Python.3.12` on Windows). The first report installs, once per computer, its Python packages (in a virtual environment under `%USERPROFILE%\.research-report-kit` on Windows, `~/.cache/research-report-kit` elsewhere) and Playwright's Chromium for printing: about 200 MB in all, and your system Python is not changed. Each report lives in `reports/<topic>/` in the workspace or project folder, with the PDF on top and its sources in `build/`, so it can be revised later.
 
 ### Syph can change its own interface
 
@@ -193,7 +199,7 @@ Model profiles are how Syph lifts weaker models: a tuned prompt variant, a strat
 
 ### Extending Syph
 
-- **Skills:** a folder in `~/.syph/skills/` with a `SKILL.md` (frontmatter `name` and `description`). The agent reads a skill when it is relevant. Add `active: false` to the frontmatter to switch one off without deleting it.
+- **Skills:** a folder in `~/.syph/skills/` with a `SKILL.md` (frontmatter `name` and `description`). The agent reads a skill when it is relevant. Add `active: false` to the frontmatter to switch one off without deleting it. A skill can carry scripts and templates in its folder: `read_skill` gives the agent the folder's full path, and the agent runs them with `shell`. Skills added in a new version of Syph are copied into your home once; delete one and it stays deleted.
 
 ### Managing skills
 

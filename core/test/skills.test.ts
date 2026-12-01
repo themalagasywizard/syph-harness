@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { acceptProposal, commitUserChange, createProposal, getProposal, rollbackProposal } from "../src/evolve/proposals.ts";
 import { reviewRun } from "../src/evolve/review.ts";
 import { buildSystemPrompt } from "../src/context.ts";
@@ -128,4 +128,44 @@ test("run review sees full skill text and may delete a skill its fix makes redun
   assert.ok(proposal);
   assert.ok(proposal!.changes.some((c) => c.path === "skills/old-edits/SKILL.md" && c.after === null));
   assert.equal(getProposal(home, proposal!.id)!.status, "pending");
+});
+
+test("the research report skills ship with Syph, look distinct, and read_skill points to the kit's folder", async () => {
+  const home = tempHome();
+  assert.ok(listSkills(home).some((s) => s.name === "research-report-pdf"));
+  assert.ok(home.exists("skills/research-report-kit/kit/make.py") && home.exists("skills/research-report-kit/new_report.py"));
+  const audit = auditSkills(home, skillInfos(home, listProposals(home)));
+  assert.deepEqual(audit.duplicates, [], JSON.stringify(audit.duplicates));
+  assert.deepEqual(audit.empty, []);
+  const r = await new ToolRegistry(builtinTools).execute("read_skill", JSON.stringify({ name: "research-report-kit" }), ctxFor(home));
+  assert.ok(r.result.includes(`This skill's folder: ${home.path("skills", "research-report-kit")}`), r.result.slice(-600));
+  assert.match(r.result, /Files in it: .*kit\/make\.py.*new_report\.py/);
+  assert.ok(!r.result.includes("skills/research-report-kit/kit"), "file names are relative to the folder");
+  // A skill without helper files reads as before.
+  assert.ok(!readSkill(home, "summarise")?.includes("This skill's folder"));
+});
+
+test("an existing home gets the default skills added since it was made, once", () => {
+  const home = tempHome();
+  assert.equal(home.read(".syph-version")?.trim(), "2");
+  // A home made before the research skills.
+  rmSync(home.path("skills/research-report-pdf"), { recursive: true });
+  rmSync(home.path("skills/research-report-kit"), { recursive: true });
+  writeFileSync(home.path(".syph-version"), "1\n");
+  rmSync(home.path("skills/summarise"), { recursive: true });
+  home.init();
+  assert.ok(home.exists("skills/research-report-pdf/SKILL.md"));
+  assert.ok(home.exists("skills/research-report-kit/kit/content/00-front.html"));
+  assert.ok(!home.exists("skills/summarise/SKILL.md"), "older defaults the user deleted stay deleted");
+  assert.equal(home.read(".syph-version")?.trim(), "2");
+  // Deleting a new one afterwards sticks too.
+  rmSync(home.path("skills/research-report-kit"), { recursive: true });
+  home.init();
+  assert.ok(!home.exists("skills/research-report-kit/SKILL.md"));
+  // A skill the user already had at that path is left alone.
+  writeFileSync(home.path(".syph-version"), "1\n");
+  writeFileSync(home.path("skills/research-report-pdf/SKILL.md"), skillFile("research-report-pdf", "My own version.", "1. Mine."));
+  home.init();
+  assert.match(home.read("skills/research-report-pdf/SKILL.md") ?? "", /My own version/);
+  assert.ok(home.exists("skills/research-report-kit/SKILL.md"), "a missing one is added again for a version 1 home");
 });

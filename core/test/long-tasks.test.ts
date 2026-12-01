@@ -48,6 +48,27 @@ test("the loop stops when the same error comes back twice", async () => {
   assert.match(res.content, /missing\.txt/);
 });
 
+test("running the same command again after a file edit is a new attempt, not a loop", async () => {
+  const home = tempHome();
+  // Build, fix, build, fix, build: three identical calls, but a file changed before each rerun.
+  const script = [
+    call("list_files", { path: "." }), call("write_file", { path: "a.txt", content: "1" }),
+    call("list_files", { path: "." }), call("edit_file", { path: "a.txt", old_text: "1", new_text: "2" }),
+    call("list_files", { path: "." }),
+  ];
+  let i = 0;
+  mock("main", (req) => (!req.tools?.length ? reply("Stopped early.") : i < script.length ? reply("", [script[i++]]) : reply("Built it.")));
+  const res = await runAgent({ home, model: "mock:main", messages: [{ role: "user", content: "build it" }], tools: new ToolRegistry(builtinTools), ctx: ctxFor(home) });
+  assert.equal(res.stopReason, "done");
+  assert.equal(res.content, "Built it.");
+  // With nothing changed in between, the same call three times is still a loop.
+  let n = 0;
+  mock("main", (req) => (req.tools?.length ? (n++, reply("", [call("list_files", { path: "." })])) : reply("Stuck on the listing.")));
+  const stuck = await runAgent({ home, model: "mock:main", messages: [{ role: "user", content: "build it" }], tools: new ToolRegistry(builtinTools), ctx: ctxFor(home) });
+  assert.equal(stuck.stopReason, "repeated_error");
+  assert.equal(n, 3);
+});
+
 test("the step budget pauses the run instead of looping on", async () => {
   const home = tempHome();
   let n = 0;
