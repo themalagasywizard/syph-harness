@@ -760,23 +760,34 @@ export class Harness {
 
   /** The provider plan's tightest meter for this model: percent left and when it resets. Null when unknown. */
   private async planWindow(model: string, fresh = false): Promise<{ label: string; leftPct: number; resetsAt?: number } | null> {
+    const meters = await this.planMeters(model, fresh);
+    return meters.length ? [...meters].sort((a, b) => a.leftPct - b.leftPct)[0] : null;
+  }
+
+  /** Every meter of the provider plan for this model (percent left, reset time). Empty when unknown. */
+  private async planMeters(model: string, fresh = false): Promise<{ label: string; leftPct: number; resetsAt?: number }[]> {
     let resolved;
     try {
       resolved = resolveModel(model, this.home);
     } catch {
-      return null;
+      return [];
     }
-    if (resolved.provider !== "minimax" || !resolved.apiKey) return null;
+    if (resolved.provider !== "minimax" || !resolved.apiKey) return [];
     const hit = this.planCache.get(model);
     if (fresh || !hit || Date.now() - hit.at > 120_000) {
       const usage = miniMaxUsage(this.home, { key: resolved.apiKey, baseUrl: resolved.baseUrl, model: resolved.model });
       this.planCache.set(model, { at: Date.now(), usage });
     }
     const u = await this.planCache.get(model)!.usage.catch(() => null);
-    const meters = (u?.meters ?? []).filter((m) => m.total > 0);
-    if (!meters.length) return null;
-    const left = meters.map((m) => ({ label: m.label, leftPct: Math.max(0, 100 - (m.used / m.total) * 100), resetsAt: m.resetsAt }));
-    return left.sort((a, b) => a.leftPct - b.leftPct)[0];
+    return (u?.meters ?? []).filter((m) => m.total > 0).map((m) => ({ label: m.label, leftPct: Math.max(0, 100 - (m.used / m.total) * 100), resetsAt: m.resetsAt }));
+  }
+
+  /** Percent points of the plan's 5-hour window used between two readings of it (same window only). */
+  private static quotaUsed(start: { label: string; leftPct: number; resetsAt?: number }[], end: { label: string; leftPct: number; resetsAt?: number }[]): number | undefined {
+    const pick = (ms: typeof start) => ms.find((m) => /5-hour/i.test(m.label)) ?? ms[0];
+    const a = pick(start), b = pick(end);
+    if (!a || !b || a.label !== b.label || a.resetsAt !== b.resetsAt) return undefined;
+    return Math.max(0, Math.round((a.leftPct - b.leftPct) * 10) / 10);
   }
 
   /** The loop's per-step check: a reason to pause when the plan window is nearly used up. */
@@ -926,6 +937,9 @@ export class Harness {
     relay({ type: "run_start", runId: trace.runId, model, strategy: profile.strategy, at: started });
 
     const usage = emptyUsage();
+    // The plan meter before the run, to record how much of the window it used (cost per verified task).
+    const quotaStart = this.planMeters(model).catch(() => []);
+    const quotaPct = async () => Harness.quotaUsed(await quotaStart, await this.planMeters(model, true).catch(() => []));
     try {
       const att = attachmentsForModel(attachments, profile);
       const userMessage: ChatMessage = { role: "user", content: [text, att.text].filter(Boolean).join("\n\n"), ...(att.images.length ? { images: att.images } : {}) };
@@ -1061,6 +1075,8 @@ export class Harness {
       turn.usage = usage;
       turn.recap = recapOf(turn, result.stopReason);
       if (result.stopReason === "repeated_error") updateProgress(this.home, key, (p) => p.blocked.push(`Run stopped: ${result.content.split("\n")[0].slice(0, 200)}`));
+      // Read before the review job below starts: an await after it would let the job finish before this turn is saved.
+      const usedPct = await quotaPct().catch(() => undefined);
       // Too many mistakes: have the reflector find the missing harness part and propose it in Evolve.
       if (needsReview(this.home, turn) && Date.now() - (this.lastReview.get(chatId) ?? 0) > 20 * 60_000) {
         this.lastReview.set(chatId, Date.now());
@@ -1075,7 +1091,7 @@ export class Harness {
           return r.proposal?.id ?? null;
         });
       }
-      trace.finish({ status: "ok", output: result.content, ...usage });
+      trace.finish({ status: "ok", output: result.content, ...usage, stopReason: result.stopReason, quotaPct: usedPct });
       relay({ type: "run_end", runId: trace.runId, content: result.content, usage, status: "ok", stopReason: result.stopReason, recap: turn.recap, question: turn.question });
     } catch (e) {
       const cancelled = opts.signal?.aborted;
@@ -1084,7 +1100,7 @@ export class Harness {
         turn.content = `Your ${providerName(e.provider)} balance has run out, so Syph couldn't reply. Add credits, then try again.`;
       } else turn.content = cancelled ? "(stopped)" : `Something went wrong: ${(e as Error).message}`;
       chat.history = [...chat.history, ...notes, { role: "user", content: text }];
-      trace.finish({ status: cancelled ? "cancelled" : "error", output: turn.content, ...usage });
+      trace.finish({ status: cancelled ? "cancelled" : "error", output: turn.content, ...usage, quotaPct: await quotaPct().catch(() => undefined) });
       relay({ type: "error", error: turn.content });
       relay({ type: "run_end", runId: trace.runId, content: turn.content, usage, status: cancelled ? "cancelled" : "error" });
     }

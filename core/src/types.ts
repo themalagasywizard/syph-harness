@@ -466,7 +466,8 @@ export type Check =
   | { type: "tool_not_called"; name: string }
   | { type: "max_words"; value: number }
   | { type: "exec"; command: string; expectExit?: number }
-  | { type: "judge"; rubric: string; reference?: string };
+  /** file: score that workspace file (e.g. a report the case writes) instead of the answer. */
+  | { type: "judge"; rubric: string; reference?: string; file?: string };
 
 export interface EvalCase {
   id: string;
@@ -479,6 +480,8 @@ export interface EvalCase {
   source?: { runId?: string; chatId?: string; rating?: "up" | "down" };
   /** Run the case as a project coordinator (with the thread tools). */
   coordinator?: boolean;
+  /** Step budget for a long case (default 8). */
+  maxSteps?: number;
   createdAt: string;
 }
 
@@ -488,5 +491,8 @@ export interface EvalRunSummary {
   startedAt: string;
   score: number;
   heldOutScore: number;
-  cases: { id: string; score: number; heldOut: boolean; notes: string[] }[];
+  cases: { id: string; score: number; heldOut: boolean; notes: string[]; promptTokens?: number; cachedTokens?: number; steps?: number }[];
+  /** Prompt tokens across all cases, and per case that fully passed (cost per verified task on the eval set). */
+  promptTokens?: number;
+  promptTokensPerPass?: number | null;
 }

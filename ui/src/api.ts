@@ -53,7 +53,7 @@ export interface Usage {
   cachedTokens?: number;
 }
 
-export type StopReason = "done" | "budget" | "repeated_error" | "question" | "checks_failed";
+export type StopReason = "done" | "budget" | "quota" | "repeated_error" | "question" | "checks_failed";
 
 export interface Contract {
   goal: string;

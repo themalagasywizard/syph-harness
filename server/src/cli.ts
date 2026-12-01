@@ -1,6 +1,6 @@
 #!/usr/bin/env -S npx tsx
-// syph serve | chat "<message>" | eval [model] | evolve [model] | export | home
-import { Harness, store } from "@syph/core";
+// syph serve | chat "<message>" | eval [model] | evolve [model] | cost [days] | export | home
+import { costReport, formatCostReport, Harness, store } from "@syph/core";
 import { createApp } from "./server.ts";
 import { loadAppEnv } from "./env.ts";
 
@@ -74,8 +74,15 @@ async function main() {
     case "home":
       console.log(h.home.root);
       break;
+    case "cost": {
+      // Cost per verified task over the last N days (default 7), from the run traces.
+      const model = flag("model");
+      const days = Number(args[0] ?? 7) || 7;
+      console.log(formatCostReport(costReport(h.home, { since: new Date(Date.now() - days * 86_400_000).toISOString(), model })));
+      break;
+    }
     default:
-      console.log("Usage: syph [serve|chat <text>|eval [model]|evolve [model]|export|home] [--home <dir>] [--port <n>] [--model <ref>]");
+      console.log("Usage: syph [serve|chat <text>|eval [model]|evolve [model]|cost [days]|export|home] [--home <dir>] [--port <n>] [--model <ref>]");
   }
   await h.close();
 }

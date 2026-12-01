@@ -16,6 +16,7 @@ export { evolveOnce, gate } from "./evolve/engine.ts";
 export { createProposal, listProposals, getProposal } from "./evolve/proposals.ts";
 export { listSkills, listAllSkills, findSkill, skillInfos, auditSkills, skillProposal, skillFile, serializeSkill, parseSkill, skillSimilarity, SKILL_NAME, type SkillInfo, type SkillAudit, type SkillAction } from "./skills.ts";
 export { listRuns, readTrace } from "./trace.ts";
+export { costReport, formatCostReport, isVerified, type CostReport } from "./cost.ts";
 export { runAgent } from "./loop.ts";
 export { ToolRegistry } from "./tools/registry.ts";
 export { builtinTools } from "./tools/builtin.ts";

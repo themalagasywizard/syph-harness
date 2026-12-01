@@ -1,7 +1,7 @@
 // Evals: cases with checks, run through the same agent loop and strategy as real use.
 // Scores are 0..1. About a fifth of cases are held out from the reflector to catch overfitting.
 import { exec } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildSystemPrompt } from "../context.ts";
@@ -42,6 +42,9 @@ export interface CaseOutput {
   toolsCalled: string[];
   workspace: string;
   costUsd: number;
+  promptTokens?: number;
+  cachedTokens?: number;
+  steps?: number;
 }
 
 /** Run one case once. The workspace is a fresh temp folder seeded with the case's files. */
@@ -78,6 +81,7 @@ export async function runCaseOnce(home: Home, model: string, c: EvalCase, extraT
     };
   }
   const profile = getProfile(home, model);
+  let steps = 0;
   try {
     const result = await getStrategy(profile.strategy).run({
       home,
@@ -92,11 +96,14 @@ export async function runCaseOnce(home: Home, model: string, c: EvalCase, extraT
       ),
       ctx,
       category: "evolve",
-      maxSteps: 8,
-      emit: (e) => trace.event(e),
+      maxSteps: c.maxSteps ?? 8,
+      emit: (e) => {
+        if (e.type === "step") steps++;
+        trace.event(e);
+      },
     });
-    trace.finish({ status: "ok", output: result.content, ...result.usage });
-    return { answer: result.content, toolsCalled: result.toolsCalled, workspace, costUsd: result.usage.costUsd };
+    trace.finish({ status: "ok", output: result.content, ...result.usage, stopReason: result.stopReason });
+    return { answer: result.content, toolsCalled: result.toolsCalled, workspace, costUsd: result.usage.costUsd, promptTokens: result.usage.promptTokens, cachedTokens: result.usage.cachedTokens ?? 0, steps };
   } catch (e) {
     trace.finish({ status: "error", output: String(e), promptTokens: 0, completionTokens: 0, costUsd: 0 });
     return { answer: `[error] ${(e as Error).message}`, toolsCalled: [], workspace, costUsd: 0 };
@@ -154,6 +161,12 @@ export async function scoreCheck(home: Home, check: Check, c: EvalCase, out: Cas
     }
     case "judge": {
       const judge = home.config().defaults.judgeModel;
+      let a = out.answer;
+      if (check.file) {
+        const path = join(out.workspace, check.file);
+        if (!existsSync(path)) return { score: 0, note: `no ${check.file} to judge` };
+        a = readFileSync(path, "utf8").slice(0, 60_000);
+      }
       const res = await complete(home, {
         model: judge,
         category: "evolve",
@@ -176,21 +189,29 @@ export interface CaseResult {
   heldOut: boolean;
   notes: string[];
   answers: string[];
+  /** Mean over samples. */
+  promptTokens?: number;
+  cachedTokens?: number;
+  steps?: number;
 }
 
 export async function runCase(home: Home, model: string, c: EvalCase, samples = 1, extraTools: Tool[] = []): Promise<CaseResult> {
   const scores: number[] = [];
   const notes = new Set<string>();
   const answers: string[] = [];
+  const tokens: number[] = [], cached: number[] = [], stepCounts: number[] = [];
   for (let i = 0; i < samples; i++) {
     const out = await runCaseOnce(home, model, c, extraTools);
     answers.push(out.answer);
+    tokens.push(out.promptTokens ?? 0);
+    cached.push(out.cachedTokens ?? 0);
+    stepCounts.push(out.steps ?? 0);
     const results = await Promise.all(c.checks.map((ch) => scoreCheck(home, ch, c, out).catch((e) => ({ score: 0, note: `check error: ${(e as Error).message}` }))));
     scores.push(mean(results.map((r) => r.score)));
     results.forEach((r) => r.note && notes.add(r.note));
     rmSync(out.workspace, { recursive: true, force: true });
   }
-  return { id: c.id, score: mean(scores), heldOut: isHeldOut(home, c.id), notes: [...notes], answers };
+  return { id: c.id, score: mean(scores), heldOut: isHeldOut(home, c.id), notes: [...notes], answers, promptTokens: mean(tokens), cachedTokens: mean(cached), steps: mean(stepCounts) };
 }
 
 /** Run cases with bounded concurrency. */
@@ -221,6 +242,11 @@ export async function runSuite(
     score: mean(visible.map((r) => r.score)),
     heldOutScore: mean(held.map((r) => r.score)),
     cases: results.map(({ answers: _a, ...r }) => r),
+    promptTokens: results.reduce((n, r) => n + (r.promptTokens ?? 0), 0),
+    promptTokensPerPass: (() => {
+      const passed = results.filter((r) => r.score >= 0.999).length;
+      return passed ? results.reduce((n, r) => n + (r.promptTokens ?? 0), 0) / passed : null;
+    })(),
     results,
   };
   if (opts.record !== false) writeJson(home.path("evals/results", `${summary.startedAt.replace(/[:.]/g, "-")}_${summary.id}.json`), { ...summary, results: undefined });
