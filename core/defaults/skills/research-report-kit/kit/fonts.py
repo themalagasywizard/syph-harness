@@ -9,8 +9,10 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "fonts")
-BASE = os.environ.get("LOCALAPPDATA") if os.name == "nt" else os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
-CACHE = os.path.join(BASE or os.path.expanduser("~"), "research-report-kit", "fonts")
+# The same shared folder as make.py uses (see there for why it is not under %LOCALAPPDATA% on Windows).
+BASE = (os.path.join(os.path.expanduser("~"), ".research-report-kit") if os.name == "nt" else
+        os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"), "research-report-kit"))
+CACHE = os.path.join(BASE, "fonts")
 INTER = ["Inter-Regular", "Inter-Italic", "Inter-Medium", "Inter-SemiBold", "Inter-SemiBoldItalic", "Inter-Bold",
          "InterDisplay-Medium", "InterDisplay-SemiBold", "InterDisplay-Bold"]
 WANT = [n + ".ttf" for n in INTER] + [f"SourceSerif4-{w}.ttf" for w in ("400", "400i", "600", "600i", "700")] + ["JetBrainsMono-400.ttf", "JetBrainsMono-600.ttf"]

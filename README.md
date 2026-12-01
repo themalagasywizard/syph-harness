@@ -101,7 +101,7 @@ The **N files** button at the top of a chat lists every file in that chat. A pro
 
 Ask for in-depth research, such as a market or competitor landscape with ratings and recommendations, and Syph writes it up as a designed PDF report: a cover, contents, an executive summary, charts, numbered sources and PDF bookmarks. Two skills that come with Syph do this. `research-report-pdf` holds the method (framing, research with sources, ratings, writing, proofreading) and the design, and `research-report-kit` holds the build scripts.
 
-The build needs Python 3.9 or newer (`winget install Python.Python.3.12` on Windows). The first report installs, once per computer, its Python packages (in a virtual environment under `%LOCALAPPDATA%\research-report-kit` on Windows, `~/.cache/research-report-kit` elsewhere) and Playwright's Chromium for printing: about 200 MB in all, and your system Python is not changed. Each report lives in `reports/<topic>/` in the workspace or project folder, with the PDF on top and its sources in `build/`, so it can be revised later.
+The build needs Python 3.9 or newer (`winget install Python.Python.3.12` on Windows). The first report installs, once per computer, its Python packages (in a virtual environment under `%USERPROFILE%\.research-report-kit` on Windows, `~/.cache/research-report-kit` elsewhere) and Playwright's Chromium for printing: about 200 MB in all, and your system Python is not changed. Each report lives in `reports/<topic>/` in the workspace or project folder, with the PDF on top and its sources in `build/`, so it can be revised later.
 
 ### Syph can change its own interface
 
