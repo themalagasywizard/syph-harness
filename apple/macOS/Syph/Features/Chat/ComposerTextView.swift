@@ -19,7 +19,15 @@ struct ComposerTextView: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
-        let tv = SubmitTextView()
+        // SwiftUI sizes this view (sizeThatFits below); Auto Layout must not ask for more.
+        scroll.translatesAutoresizingMaskIntoConstraints = true
+        for o in [NSLayoutConstraint.Orientation.horizontal, .vertical] {
+            scroll.setContentHuggingPriority(.defaultLow, for: o)
+            scroll.setContentCompressionResistancePriority(.defaultLow, for: o)
+        }
+        let tv = SubmitTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+        tv.minSize = NSSize(width: 0, height: 24)
+        tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.delegate = context.coordinator
         tv.onSubmit = { context.coordinator.parent.onSubmit() }
         tv.isRichText = false
@@ -45,6 +53,12 @@ struct ComposerTextView: NSViewRepresentable {
             if focus { tv.window?.makeFirstResponder(tv) }
         }
         return scroll
+    }
+
+    /// Exactly the width offered and the measured text height, never the scroll view's own idea of its size.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        let w = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 300
+        return CGSize(width: w, height: height)
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
