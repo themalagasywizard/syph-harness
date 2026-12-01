@@ -305,7 +305,7 @@ footer nav a:hover{color:var(--ink)}
       <p class="lede" style="max-width:40ch">Genesis is our 46-second brand film: a single cell learns to reach, to work, and then to multiply. Sound on.</p>
     </div>
     <div class="screen">
-      <video id="vid" src="assets/genesis.mp4" poster="assets/genesis-multiply.jpg" preload="none" playsinline></video>
+      <video id="vid" src="assets/genesis.mp4" poster="assets/genesis-poster.jpg" preload="none" playsinline></video>
       <button class="play" id="playbtn" aria-label="Play the Genesis film">
         <span class="disc"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></span>
         <span class="cap"><b>Genesis</b><span>Syph brand film, 0:46</span></span>
@@ -610,7 +610,6 @@ let mx=0,my=0,tmx=0,tmy=0,hover=0;
 addEventListener('pointermove',e=>{tmx=(e.clientX/innerWidth-.5);tmy=(e.clientY/innerHeight-.5)},{passive:true});
 const t0=performance.now();let visible=true;
 new IntersectionObserver(es=>{visible=es[0].isIntersecting}).observe(cv);
-function drawMembrane(c,t,G,rad,alpha){c.save();c.beginPath();const N=120;for(let i=0;i<=N;i++){const a=i/N*Math.PI*2;const rr=rad*(1+.018*Math.sin(a*3+t*.9)+.012*Math.sin(a*5-t*1.3));const x=Math.cos(a)*rr,y=Math.sin(a)*rr;i?c.lineTo(x,y):c.moveTo(x,y)}c.closePath();c.strokeStyle=`rgba(210,220,235,${alpha})`;c.lineWidth=1.2/S;c.stroke();c.restore()}
 function frame(now){
   requestAnimationFrame(frame);
   if(!visible)return;
@@ -640,8 +639,6 @@ function frame(now){
   const hg=ctx.createRadialGradient(cx,cy,0,cx,cy,170*sc);hg.addColorStop(0,`rgba(200,214,235,${.22*alpha})`);hg.addColorStop(1,'rgba(200,214,235,0)');ctx.fillStyle=hg;ctx.globalAlpha=1;ctx.fillRect(cx-200*sc,cy-200*sc,400*sc,400*sc);
   ctx.restore();
   ctx.save();ctx.translate(cx,cy);ctx.scale(sc,sc);
-  drawMembrane(ctx,T,G,(150+8*beat),.12*G*alpha);
-  drawMembrane(ctx,T+2,G,(176),.05*G*alpha);
   ctx.rotate(rot);logoPath(ctx,P);
   const g=ctx.createRadialGradient(0,0,0,0,0,105);g.addColorStop(0,`rgba(255,255,255,${alpha})`);g.addColorStop(.45,`rgba(236,235,230,${alpha})`);g.addColorStop(1,`rgba(189,202,218,${alpha})`);
   ctx.fillStyle=g;ctx.fill('nonzero');ctx.restore();
