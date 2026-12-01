@@ -1,14 +1,20 @@
 import SwiftUI
 
-/// The slide-out menu: new chat, the sections (Projects, Tasks, Evolve, Connectors), recent chats, settings.
+/// The slide-out menu: new chat, the sections (Projects, Tasks, Evolve, Connectors), then the chat lists
+/// (Pinned: projects and pinned chats; Recent: chats outside a project; Tasks: scheduled-task runs), settings.
 struct SideMenu: View {
     @Environment(AppModel.self) private var app
     @State private var query = ""
     @State private var confirmDelete: ChatSummary?
+    @State private var hits: [ChatHit] = []
 
-    private var chats: [ChatSummary] {
-        let all = (app.state?.chats ?? []).filter { $0.role != "thread" }
-        return query.isEmpty ? all : all.filter { $0.title.localizedCaseInsensitiveContains(query) }
+    private var allChats: [ChatSummary] { app.state?.chats ?? [] }
+    private var projects: [Project] { app.state?.projects ?? [] }
+    private var pinned: [ChatSummary] { allChats.filter { $0.pinned == true && $0.role != "coordinator" } }
+    private var recent: [ChatSummary] { allChats.filter { $0.pinned != true && $0.projectId == nil && $0.role == nil && !$0.isTask } }
+    private var taskChats: [ChatSummary] { allChats.filter { $0.pinned != true && $0.isTask } }
+    private var matches: [ChatSummary] {
+        allChats.filter { $0.role != "coordinator" && $0.title.localizedCaseInsensitiveContains(query) }
     }
 
     var body: some View {
@@ -33,22 +39,59 @@ struct SideMenu: View {
                         item("square.and.pencil", "New chat") { app.newChat() }
                             .padding(.bottom, 6)
                         item("square.stack.3d.up", "Projects", badge: app.state?.projects.count, quiet: true) { app.open(.projects) }
-                        item("clock.arrow.2.circlepath", "Tasks") { app.open(.tasks) }
-                        item("sparkles", "Evolve", badge: app.state?.pendingProposals) { app.open(.evolve) }
-                        item("puzzlepiece.extension", "Connectors") { app.open(.connectors) }
+                        if app.capabilities.computer {
+                            item("clock.arrow.2.circlepath", "Tasks") { app.open(.tasks) }
+                            item("sparkles", "Evolve", badge: app.state?.pendingProposals) { app.open(.evolve) }
+                            item("wand.and.stars", "Skills") { app.open(.skills) }
+                            item("puzzlepiece.extension", "Connectors") { app.open(.connectors) }
+                        } else if app.isStandalone {
+                            standaloneCard.padding(.top, 8)
+                        }
 
-                        Text("Recent").sectionLabel().padding(.horizontal, 14).padding(.top, 22).padding(.bottom, 6)
+                        section("Pinned")
+                        if projects.isEmpty && pinned.isEmpty { empty("Projects and pinned chats show here.") }
+                        ForEach(projects) { p in projectRow(p) }
+                        ForEach(pinned) { c in chatRow(c) }
+
+                        section("Recent")
+                        if recent.isEmpty { empty("No chats yet.") }
+                        ForEach(recent.prefix(60)) { c in chatRow(c) }
+
+                        if !taskChats.isEmpty {
+                            section("Tasks")
+                            ForEach(taskChats.prefix(30)) { c in chatRow(c) }
+                        }
+                    } else {
+                        if matches.isEmpty { empty("No matches.") }
+                        ForEach(matches) { c in chatRow(c) }
                     }
-                    if chats.isEmpty {
-                        Text(query.isEmpty ? "No chats yet." : "No matches.").font(.subheadline).foregroundStyle(Palette.faint).padding(14)
+                    if !query.isEmpty && !hits.isEmpty {
+                        Text("In messages").sectionLabel().padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 4)
+                        ForEach(hits.filter { h in !matches.contains { $0.id == h.id } }) { h in
+                            Button { Haptic.tap(); app.openChat(h.id) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(h.title).font(.body).foregroundStyle(Palette.text).lineLimit(1)
+                                    if let sn = h.snippet { Text(sn).font(.caption).foregroundStyle(Palette.muted).lineLimit(2) }
+                                }
+                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.pressable)
+                        }
                     }
-                    ForEach(chats) { c in chatRow(c) }
                 }
                 .padding(.horizontal, 6)
                 .padding(.top, 14)
                 .padding(.bottom, 20)
             }
             .scrollDismissesKeyboard(.immediately)
+            .task(id: query) {
+                // Search inside messages too (on the computer), after a short pause in typing.
+                guard query.count >= 2 else { hits = []; return }
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                if !Task.isCancelled { hits = (try? await app.backend.searchChats(query)) ?? [] }
+            }
 
             Divider().overlay(Palette.stroke)
             Button { app.open(.settings) } label: {
@@ -62,7 +105,7 @@ struct SideMenu: View {
                         Text("Settings").font(.body.weight(.semibold)).foregroundStyle(Palette.text)
                         HStack(spacing: 5) {
                             StatusDot(status: app.loadError == nil ? "ok" : "error")
-                            Text(app.connection == .demo ? "Demo" : app.connection.label).font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
+                            Text(app.connection == .demo ? "Demo" : app.isStandalone ? "On this iPhone" : app.connection.label).font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
                         }
                     }
                     Spacer()
@@ -86,6 +129,28 @@ struct SideMenu: View {
                 }
             }
         }
+    }
+
+    /// Standalone: what works here, and the way back to the computer.
+    private var standaloneCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                LivingMark(size: 22, mode: app.syncing ? .loading : .idle, birth: false, glow: false)
+                Text("On this iPhone").font(.subheadline.weight(.semibold))
+            }
+            Text(app.pairedServer == nil
+                 ? "Chats run on the phone with your own key. Pair with Syph on a computer for projects, tasks, files and the terminal."
+                 : "Chats run on the phone and sync to your computer when it's back. Tasks, Evolve, connectors and the terminal wait for it.")
+                .font(.caption).foregroundStyle(Palette.muted)
+            if app.pairedServer != nil {
+                Button { Task { await app.reconnectNow() } } label: { Label(app.syncing ? "Connecting…" : "Reconnect", systemImage: "arrow.triangle.2.circlepath") }
+                    .font(.caption.weight(.semibold)).disabled(app.syncing)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surface2, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 8)
     }
 
     private func item(_ icon: String, _ title: String, badge: Int? = nil, quiet: Bool = false, action: @escaping () -> Void) -> some View {
@@ -112,6 +177,38 @@ struct SideMenu: View {
         .buttonStyle(.pressable)
     }
 
+    private func section(_ title: String) -> some View {
+        Text(title).sectionLabel().padding(.horizontal, 14).padding(.top, 22).padding(.bottom, 6)
+    }
+
+    private func empty(_ text: String) -> some View {
+        Text(text).font(.subheadline).foregroundStyle(Palette.faint).padding(.horizontal, 14).padding(.vertical, 8)
+    }
+
+    private func projectRow(_ p: Project) -> some View {
+        Button {
+            Haptic.tap()
+            app.openProject(p.id)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "folder.fill").font(.footnote).foregroundStyle(Color(hex: p.color ?? "#888"))
+                Text(p.name).font(.body).foregroundStyle(Palette.text).lineLimit(1)
+                Spacer(minLength: 4)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+    }
+
+    private func setPinned(_ c: ChatSummary, _ pin: Bool) {
+        Task {
+            try? await app.backend.patchChat(c.id, ["pinned": .bool(pin)])
+            await app.refresh()
+        }
+    }
+
     private func chatRow(_ c: ChatSummary) -> some View {
         let active = app.activeChatId == c.id
         let color = app.project(c.projectId).map { Color(hex: $0.color ?? "#888") }
@@ -123,6 +220,10 @@ struct SideMenu: View {
                 if let color { Circle().fill(color).frame(width: 7, height: 7) }
                 Text(c.title).font(.body).foregroundStyle(Palette.text).lineLimit(1)
                 Spacer(minLength: 4)
+                if c.id.hasPrefix("phone-") {
+                    Image(systemName: "iphone").font(.caption2).foregroundStyle(Palette.faint).accessibilityLabel("Made on this phone, not synced yet")
+                }
+                if c.role == "coordinator" { Image(systemName: "arrow.triangle.branch").font(.caption2).foregroundStyle(Palette.faint) }
                 if c.status != nil { StatusDot(status: c.status == "waiting" ? "waiting" : "running", pulse: true) }
             }
             .padding(.horizontal, 14)
@@ -132,6 +233,11 @@ struct SideMenu: View {
         }
         .buttonStyle(.pressable)
         .contextMenu {
+            if c.pinned == true {
+                Button { setPinned(c, false) } label: { Label("Unpin", systemImage: "pin.slash") }
+            } else {
+                Button { setPinned(c, true) } label: { Label("Pin", systemImage: "pin") }
+            }
             Button(role: .destructive) { confirmDelete = c } label: { Label("Delete chat", systemImage: "trash") }
         }
     }

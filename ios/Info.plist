@@ -9,8 +9,21 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Syph connects to the Syph app running on your computer.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Syph uses the microphone when you dictate a message.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Syph turns what you say into text for your message.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Syph uses the camera to scan the pairing QR code shown on your computer.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>InstrumentSerif-Regular.ttf</string>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

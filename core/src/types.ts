@@ -304,6 +304,8 @@ export interface ChatRecord {
   summary?: string;
   /** For a thread: the user resolved it (hidden from the active list). */
   resolved?: boolean;
+  /** The user pinned it to the top of the sidebar. */
+  pinned?: boolean;
   /** For a thread: the prompt and options it was started with, kept while it waits in the queue. */
   queuedStart?: { prompt: string; model?: string; mode?: "long" };
   /** For a coordinator: thread updates it has not read yet; they go into its history on its next turn. */
@@ -314,6 +316,8 @@ export interface ChatRecord {
   resumeAt?: string;
   /** Automatic resumes since the user last wrote (capped, so a window that never resets can't loop). */
   resumeAttempts?: number;
+  /** A chat started on the iPhone app while it had no computer: its id there, so a repeated sync updates the same chat. */
+  phoneId?: string;
 }
 
 export interface Turn {
@@ -386,6 +390,8 @@ export interface FileRef {
   size: number;
   /** Path inside the workspace or project folder, when it is in one. */
   rel?: string;
+  /** A result of the run, shown in the answer. Other files the run made sit behind "more files". */
+  final?: boolean;
 }
 
 export interface Task {
