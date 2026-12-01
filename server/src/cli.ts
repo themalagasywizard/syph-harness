@@ -42,6 +42,17 @@ async function main() {
       };
       process.on("SIGINT", stop);
       process.on("SIGTERM", stop);
+      // Started by the Mac app: stop when the app is gone (even after a crash), so no engine is left behind.
+      const parent = Number(process.env.SYPH_PARENT_PID);
+      if (parent > 1) {
+        setInterval(() => {
+          try {
+            process.kill(parent, 0);
+          } catch {
+            void stop();
+          }
+        }, 2000).unref();
+      }
       return;
     }
     case "chat": {

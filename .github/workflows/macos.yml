@@ -28,3 +28,70 @@ jobs:
       - name: swift test
         working-directory: apple/SyphKit
         run: swift test 2>&1 | tee test.log; test ${PIPESTATUS[0]} -eq 0
+
+  app:
+    name: Mac app (build, screenshots, DMG)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Pick the newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $XC"; sudo xcode-select -s "$XC"; xcodebuild -version
+      - run: npm ci
+      - name: Bundle the engine (with Node for Apple silicon and Intel)
+        run: node scripts/build-engine-mac.mjs --node universal
+      - name: Build Syph.app (unsigned, both architectures)
+        run: |
+          set -o pipefail
+          xcodebuild -project apple/macOS/Syph.xcodeproj -scheme Syph -configuration Release \
+            -derivedDataPath apple/macOS/build/dd -destination 'generic/platform=macOS' \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            build 2>&1 | tee build.log | grep -E "error:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Show errors
+        if: failure()
+        run: grep -E "error:" build.log | sort -u | head -150 || true
+      - name: Check the bundle
+        run: |
+          APP=apple/macOS/build/dd/Build/Products/Release/Syph.app
+          ls -la "$APP/Contents" "$APP/Contents/Helpers" "$APP/Contents/Resources/Engine" | head -40
+          test -x "$APP/Contents/Helpers/node"
+          test -f "$APP/Contents/Resources/Engine/server.mjs"
+          test -f "$APP/Contents/Resources/inspect.js"
+          lipo -info "$APP/Contents/MacOS/Syph" "$APP/Contents/Helpers/node"
+          codesign --verify --deep --verbose=2 "$APP"
+      - name: Screenshots of every screen (demo data)
+        run: |
+          APP=apple/macOS/build/dd/Build/Products/Release/Syph.app
+          node scripts/demo-home.mjs "$RUNNER_TEMP/demo"
+          mkdir -p shots
+          SYPH_HOME="$RUNNER_TEMP/demo" SYPH_SNAPSHOTS="$PWD/shots" "$APP/Contents/MacOS/Syph" > shots/app.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 240); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+          if kill -0 $PID 2>/dev/null; then echo "Still running after 4 minutes"; kill $PID; fi
+          wait $PID; CODE=$?
+          cat shots/report.txt || true
+          cp ~/Library/Logs/Syph/engine.log shots/ 2>/dev/null || true
+          ls shots
+          test $CODE -eq 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-screenshots
+          path: shots/
+      - name: Make the DMG
+        run: |
+          APP=apple/macOS/build/dd/Build/Products/Release/Syph.app
+          mkdir -p dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname Syph -srcfolder dmg -ov -format UDZO Syph-mac.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Syph-mac-dmg
+          path: Syph-mac.dmg

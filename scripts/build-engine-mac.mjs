@@ -15,7 +15,7 @@
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +30,18 @@ const nodeArch = arg("node", process.platform === "darwin" ? "universal" : "none
 if (!["universal", "arm64", "x64", "none"].includes(nodeArch)) throw new Error(`--node must be universal, arm64, x64 or none (got ${nodeArch})`);
 if (nodeArch === "universal" && process.platform !== "darwin") throw new Error("--node universal needs lipo, so it runs on macOS only. Use arm64, x64 or none.");
 
+// Keep a Node binary from an earlier build when it is the one wanted, so rebuilding the engine is quick.
+const version = process.versions.node;
+let kept = null;
+try {
+  const prev = JSON.parse(readFileSync(join(out, "engine.json"), "utf8"));
+  if (nodeArch !== "none" && prev.node === version && prev.arch === nodeArch && existsSync(join(out, "node"))) {
+    kept = join(mkdtempSync(join(tmpdir(), "syph-keep-")), "node");
+    renameSync(join(out, "node"), kept);
+  }
+} catch {
+  /* no earlier build */
+}
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 
@@ -48,7 +60,6 @@ await build({
 cpSync(join(root, "core/defaults"), join(out, "defaults"), { recursive: true });
 if (existsSync(join(root, "ui/dist/index.html"))) cpSync(join(root, "ui/dist"), join(out, "ui"), { recursive: true });
 
-const version = process.versions.node;
 async function download(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Couldn't download ${url}: ${res.status}`);
@@ -70,7 +81,9 @@ async function nodeFor(arch, sums, work) {
   return join(dir, "node");
 }
 
-if (nodeArch !== "none") {
+if (kept) {
+  renameSync(kept, join(out, "node"));
+} else if (nodeArch !== "none") {
   const work = mkdtempSync(join(tmpdir(), "syph-node-"));
   const sums = (await download(`https://nodejs.org/dist/v${version}/SHASUMS256.txt`)).toString("utf8");
   const target = join(out, "node");
