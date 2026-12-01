@@ -148,7 +148,7 @@ export function EvolveView() {
             <div className="proposal-head">
               <span className="kind">{p.kind}</span>
               <span className="target">{p.title}</span>
-              {p.status !== "pending" && <span className={`kind status-${p.status}`}>{p.status.replace("_", " ")}</span>}
+              {p.status !== "pending" && <span className={`kind status-${p.status}`}>{String(p.status ?? "unknown").replace("_", " ")}</span>}
               <span className="when">{p.source === "reflector" ? "Reflector" : p.source === "agent" ? "From a chat" : "You"} · {relTime(p.createdAt)}</span>
             </div>
             <p className="reason">{p.reason}</p>

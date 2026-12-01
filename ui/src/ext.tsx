@@ -243,7 +243,7 @@ function Busy({ m, close }: { m: Extract<Modal, { kind: "busy" }>; close: () => 
   );
 }
 
-class Fence extends Component<{ children: ReactNode; name: string }, { error?: string }> {
+export class Fence extends Component<{ children: ReactNode; name: string }, { error?: string }> {
   state: { error?: string } = {};
   static getDerivedStateFromError(e: Error) {
     return { error: e.message };

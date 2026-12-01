@@ -12,7 +12,7 @@ import { ActiveRepoChip, RepoComposerMenu, useOutside } from "../components/Repo
 import { FolderComposerMenu } from "../components/Folders";
 import { CommandApproval, TerminalPill } from "../components/Terminal";
 import { FileCard, FileIcon } from "../components/FilePreview";
-import { ExtIcon, Slot, type UiExtension } from "../ext";
+import { ExtIcon, Fence, Slot, type UiExtension } from "../ext";
 import { AutoTurnLine, ThreadCrumb, ThreadRail, ThreadRailToggle, ThreadUpdateCard, useProjectThreads } from "../components/Threads";
 
 const NORMAL_PILLS = [
@@ -156,7 +156,9 @@ function UiProposalCard({ id }: { id: string }) {
   useEffect(() => {
     api.get<Proposal>(`/proposals/${id}`).then(setP).catch(() => setP(null));
   }, [id, tick]);
-  if (!p) return null;
+  // The proposal file may be gone or half-written (an agent can touch ~/.syph by hand): show nothing
+  // rather than take the whole window down.
+  if (!p || typeof p.status !== "string") return null;
   const change = p.changes?.[0];
   let spec: UiExtension | null = null;
   try {
@@ -176,7 +178,7 @@ function UiProposalCard({ id }: { id: string }) {
   };
   return (
     <div className={`ui-proposal ${p.status}`}>
-      <div className="uip-head"><LayoutTemplate size={16} /> <b>{p.title}</b> <span className={`kind status-${p.status}`}>{p.status === "pending" ? "waiting for you" : p.status === "accepted" ? "live" : p.status.replace("_", " ")}</span></div>
+      <div className="uip-head"><LayoutTemplate size={16} /> <b>{p.title}</b> <span className={`kind status-${p.status}`}>{p.status === "pending" ? "waiting for you" : p.status === "accepted" ? "live" : String(p.status).replace("_", " ")}</span></div>
       <p className="hint">{p.reason}</p>
       {spec ? (
         <ul className="uip-els">
@@ -187,7 +189,7 @@ function UiProposalCard({ id }: { id: string }) {
             </li>
           ))}
         </ul>
-      ) : <p className="hint">Removes {change?.path.replace(/^ui\/|\.json$/g, "")} from the interface.</p>}
+      ) : <p className="hint">Removes {change?.path?.replace(/^ui\/|\.json$/g, "")} from the interface.</p>}
       {error && <div className="banner bad">{error}</div>}
       <div className="uip-foot">
         {p.status === "pending" && (
@@ -290,7 +292,7 @@ function AssistantTurn({ turn, chatId, streaming, approval, onApprove, note, sta
       <div className="body">
         {!!turn.plan?.length && <PlanCard steps={turn.plan} live={streaming} />}
         {!!turn.toolCalls?.length && <ToolGroup calls={turn.toolCalls} live={streaming} startedAt={startedAt} durationMs={turn.durationMs} />}
-        {turn.toolCalls?.filter((t) => t.name === "propose_ui_change" && t.ok).map((t) => /\((pr_\w+)\)/.exec(t.result ?? "")?.[1]).filter(Boolean).map((pid) => <UiProposalCard key={pid} id={pid!} />)}
+        {turn.toolCalls?.filter((t) => t.name === "propose_ui_change" && t.ok).map((t) => /\((pr_\w+)\)/.exec(t.result ?? "")?.[1]).filter(Boolean).map((pid) => <Fence key={pid} name="Interface change card"><UiProposalCard id={pid!} /></Fence>)}
         {!!turn.files?.length && <FileList files={turn.files} />}
         {note && <div className="note">{note}</div>}
         {approval?.tool === "shell" && <CommandApproval args={(approval.args ?? {}) as any} reason={approval.reason} onAnswer={(a) => onApprove?.(a)} />}
@@ -840,7 +842,7 @@ export function ChatView({ chatId, projectId: initialProject, draft: initialDraf
                     </div>
                   </div>
                 ) : (
-                  <AssistantTurn key={t.id} turn={t} chatId={chat?.id} last={i === lastAssistant && i > lastUserIdx} settle={settling && i === lastAssistant} busy={!!live} onSend={(m) => send(m)} onPickModel={pickModelForTurn} onRetry={retry} />
+                  <Fence key={t.id} name="This reply"><AssistantTurn turn={t} chatId={chat?.id} last={i === lastAssistant && i > lastUserIdx} settle={settling && i === lastAssistant} busy={!!live} onSend={(m) => send(m)} onPickModel={pickModelForTurn} onRetry={retry} /></Fence>
                 ),
               )}
               {live && <AssistantTurn turn={live} streaming approval={approval} onApprove={answer} note={note} startedAt={liveStart} status={status} />}

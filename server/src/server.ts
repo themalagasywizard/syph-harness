@@ -463,7 +463,12 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
 
   // ----- Evolve -----
   route("GET", "/api/proposals", () => h.proposals());
-  route("GET", "/api/proposals/:id", (_q, _s, p) => getProposal(home, p.id));
+  route("GET", "/api/proposals/:id", (_q, _s, p) => {
+    // A missing proposal is a 404, not { ok: true }: the UI renders whatever comes back as a proposal.
+    const pr = getProposal(home, p.id);
+    if (!pr) throw httpError(404, "No such proposal");
+    return pr;
+  });
   route("POST", "/api/proposals/:id/:decision", async (_q, _s, p, body) => {
     if (p.decision === "gate") return h.gateProposal(p.id, body?.model);
     if (!["accept", "reject", "rollback"].includes(p.decision)) throw httpError(400, "Unknown decision");
