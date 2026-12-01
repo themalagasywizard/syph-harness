@@ -43,7 +43,7 @@ private struct ChatBody: View {
     @Environment(MacModel.self) private var app
     @Environment(ChatModel.self) private var chat
     @AppStorage("syph.threadRail") private var railOpen = true
-    @AppStorage("syph.theme") private var theme = "system"
+    @Bindable private var prefs = Prefs.shared
     @Environment(\.colorScheme) private var scheme
     @State private var terminalOpen = false
     private var browser: BrowserController { BrowserController.shared }
@@ -153,7 +153,7 @@ private struct ChatBody: View {
             SlotButtons(slot: "chat.header", context: SlotContext(projectId: chat.projectId, chatId: chat.chatId, send: { t in Task { await chat.send(t) } }, setDraft: { chat.draft = $0 }), style: .pill)
             if !chat.files.isEmpty { ChatFilesMenu(files: chat.files) }
             IconButton(system: scheme == .dark ? "sun.max" : "moon", help: scheme == .dark ? "Switch to light mode" : "Switch to dark mode") {
-                theme = scheme == .dark ? "light" : "dark"
+                prefs.theme = scheme == .dark ? "light" : "dark"
             }
             if chat.isCoordinator {
                 IconButton(system: "sidebar.right", help: railOpen ? "Hide threads" : "Show threads", active: railOpen) { railOpen.toggle() }

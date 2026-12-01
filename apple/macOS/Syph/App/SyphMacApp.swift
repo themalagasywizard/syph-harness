@@ -7,8 +7,7 @@ import AppKit
 struct SyphMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var app = MacModel.shared
-    @AppStorage("syph.theme") private var theme = "system"
-    @AppStorage("syph.menuBar") private var showMenuBar = true
+    @State private var prefs = Prefs.shared
 
     init() {
         BundledFonts.register()
@@ -18,7 +17,7 @@ struct SyphMacApp: App {
         Window("Syph", id: "main") {
             MainWindow()
                 .environment(app)
-                .preferredColorScheme(Theme.scheme(theme))
+                .preferredColorScheme(Theme.scheme(prefs.theme))
                 .frame(minWidth: 760, minHeight: 520)
                 .task { await app.start() }
         }
@@ -29,10 +28,10 @@ struct SyphMacApp: App {
         Settings {
             SettingsWindow()
                 .environment(app)
-                .preferredColorScheme(Theme.scheme(theme))
+                .preferredColorScheme(Theme.scheme(prefs.theme))
         }
 
-        MenuBarExtra(isInserted: $showMenuBar) {
+        MenuBarExtra(isInserted: Binding(get: { prefs.menuBar }, set: { if prefs.menuBar != $0 { prefs.menuBar = $0 } })) {
             MenuBarMenu().environment(app)
         } label: {
             Image("MenuBarIcon")

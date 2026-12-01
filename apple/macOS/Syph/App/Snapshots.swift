@@ -99,7 +99,7 @@ enum Snapshots {
             }
             await app.loadModels()
             for theme in ["dark", "light"] {
-                UserDefaults.standard.set(theme, forKey: "syph.theme")
+                Prefs.shared.theme = theme
                 let list = theme == "dark" ? screens : screens.filter { ["chat", "coordinator", "projects", "settings"].contains($0.0) }
                 for (name, route) in list {
                     if case .project(let id) = route { app.go(.project(id)) } else { app.go(route) }
@@ -114,7 +114,7 @@ enum Snapshots {
                     app.error = nil
                 }
             }
-            UserDefaults.standard.removeObject(forKey: "syph.theme")
+            Prefs.shared.theme = "system"
             report.append("\nEngine log (last lines):\n\(EngineHost.logTail(20))")
             write(report.joined(separator: "\n"), to: out.appending(path: "report.txt"))
             app.shutdown()

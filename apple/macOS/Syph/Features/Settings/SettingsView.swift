@@ -124,9 +124,9 @@ struct SettingsView: View {
         case "connectors": return "Google Workspace, API keys and other apps"
         case "extensions": return "\(state.extensions.count) extension\(state.extensions.count == 1 ? "" : "s") · \(state.mcp.count) MCP server\(state.mcp.count == 1 ? "" : "s")"
         case "phone": return "Pair the Syph iPhone app with a QR code"
-        case "mac": return "Menu bar \(Self.onOff(UserDefaults.standard.object(forKey: "syph.menuBar") as? Bool ?? true)) · Open at login \(Self.onOff(SMAppService.mainApp.status == .enabled)) · Quick Ask ⌥Space"
+        case "mac": return "Menu bar \(Self.onOff(Prefs.shared.menuBar)) · Open at login \(Self.onOff(SMAppService.mainApp.status == .enabled)) · Quick Ask ⌥Space"
         case "appearance":
-            let theme = UserDefaults.standard.string(forKey: "syph.theme") ?? "system"
+            let theme = Prefs.shared.theme
             return "\(theme == "system" ? "Match the system" : theme.capitalized) theme · \(app.interface.items.count) interface change\(app.interface.items.count == 1 ? "" : "s")\(app.interface.safeMode ? " · safe mode on" : "")"
         case "evolve": return "Kill switch \(Self.onOff(c.killSwitch)) · Auto-accept memory \(Self.onOff(c.approval.autoAccept.memory)), skills \(Self.onOff(c.approval.autoAccept.skill))"
         case "data": return exported ?? "Export good answers as fine-tuning data"
@@ -811,10 +811,10 @@ struct MeterView: View {
 
 /// Light, dark or the system's.
 struct ThemePicker: View {
-    @AppStorage("syph.theme") private var theme = "system"
+    @Bindable private var prefs = Prefs.shared
     var body: some View {
         Row(name: "Theme", sub: "Match the system, or keep Syph light or dark.") {
-            Picker("", selection: $theme) {
+            Picker("", selection: $prefs.theme) {
                 Text("System").tag("system")
                 Text("Light").tag("light")
                 Text("Dark").tag("dark")
@@ -827,7 +827,7 @@ struct ThemePicker: View {
 /// The Mac's own settings: menu bar item, login item, Quick Ask, notifications and the engine.
 struct MacSettings: View {
     @Environment(MacModel.self) private var app
-    @AppStorage("syph.menuBar") private var menuBar = true
+    @Bindable private var prefs = Prefs.shared
     @AppStorage("syph.quickAsk") private var quickAsk = true
     @AppStorage("syph.notify") private var notify = true
     @State private var loginItem = SMAppService.mainApp.status == .enabled
@@ -836,7 +836,7 @@ struct MacSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Row(name: "Show in the menu bar", sub: "Start a chat, see what's running and approve tools from the menu bar. Syph keeps running when its window is closed.") {
-                SmallToggle(label: "Show in the menu bar", on: $menuBar)
+                SmallToggle(label: "Show in the menu bar", on: $prefs.menuBar)
             }
             Row(name: "Open at login", sub: "Start Syph when you log in, so scheduled Tasks run without opening it.") {
                 SmallToggle(label: "Open at login", on: Binding(get: { loginItem }, set: { setLogin($0) }))
