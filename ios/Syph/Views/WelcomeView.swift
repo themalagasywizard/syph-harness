@@ -28,8 +28,8 @@ struct WelcomeView: View {
 
                 VStack(alignment: .leading, spacing: 14) {
                     step(1, "Open Syph on your computer")
-                    step(2, "Go to Settings → Phone → Show QR code")
-                    step(3, "Scan it here")
+                    step(2, "Click Connect phone in the sidebar")
+                    step(3, "Scan it here once. It reconnects by itself")
                 }
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -723,6 +723,10 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.55; }
 .pair-steps { flex: 1; min-width: 220px; }
 .pair-steps ol { margin: 0 0 10px; padding-left: 18px; line-height: 1.7; }
 .pair-steps .row-actions { display: flex; gap: 8px; }
+.pair-endpoints { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.pair-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 12px; background: var(--bg); border: 1px solid var(--border); color: var(--muted); }
+.pair-chip.tailscale { border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); color: var(--text); }
+.pair-chip code { font-size: 11px; color: var(--text); }
 
 
 /* ---------- Long runs: status line, contract, questions, recap ---------- */

@@ -8,7 +8,7 @@ struct ProjectsView: View {
         let projects = app.state?.projects ?? []
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text(app.isStandalone ? "Projects from your computer, as last synced. Open one to read its coordinator; changes need the computer." : "Each project has a coordinator that plans the work and runs threads, with its own instructions, files and tasks.")
+                Text(app.isStandalone ? "Projects from your computer, as last synced. A project you make here is made on your computer when it's back." : "Each project has a coordinator that plans the work and runs threads, with its own instructions, files and tasks.")
                     .font(.subheadline).foregroundStyle(Palette.muted)
                 if projects.isEmpty {
                     EmptyState(icon: "square.stack.3d.up", title: "No projects yet", message: "A project keeps related chats, files and scheduled tasks together, with its own instructions.").card()
@@ -33,7 +33,7 @@ struct ProjectsView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Haptic.tap(); creating = true } label: { Image(systemName: "plus").font(.body.weight(.semibold)) }
-                    .disabled(!app.capabilities.projects)
+                    .disabled(!app.capabilities.projects && !app.isStandalone)
             }
         }
         .sheet(isPresented: $creating) { NewProjectSheet() }

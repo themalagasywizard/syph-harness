@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct SyphApp: App {
     @State private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -17,6 +18,10 @@ struct SyphApp: App {
                         do { try await model.pair(link: url.absoluteString) }
                         catch { model.loadError = error.localizedDescription }
                     }
+                }
+                // Back from the background: check on the computer, or look for it at a new address.
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { model.handleForeground() }
                 }
         }
     }

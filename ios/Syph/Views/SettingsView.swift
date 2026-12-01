@@ -246,14 +246,17 @@ struct ConnectionCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(demo ? "Demo mode" : phone ? "Syph on this iPhone" : "Connected to \(app.connection.label)").font(.headline)
                     HStack(spacing: 6) {
-                        StatusDot(status: phone ? "waiting" : app.loadError == nil ? "ok" : "error", pulse: app.loadError == nil)
-                        Text(demo ? "Sample data, nothing leaves your phone" : phone ? (app.pairedServer == nil ? "Not paired with a computer" : "Syncs to your computer when it's back") : "Paired by QR code")
+                        StatusDot(status: app.syncStatus.dot, pulse: app.syncStatus.busy || app.loadError == nil)
+                        Text(demo ? "Sample data, nothing leaves your phone" : phone ? (app.pairedServer == nil ? "Not paired with a computer" : app.syncStatus.busy ? app.syncStatus.label : "Syncs to your computer when it's back") : app.syncStatus.label)
                             .font(.subheadline).foregroundStyle(Palette.muted).lineLimit(1)
                     }
                 }
                 Spacer()
             }
-            if phone, let synced = Mirror.lastSynced {
+            if app.pendingSyncCount > 0, app.pairedServer != nil {
+                Text("\(app.pendingSyncCount) change\(app.pendingSyncCount == 1 ? "" : "s") from this phone waiting to sync.").font(.footnote).foregroundStyle(Palette.warn)
+            }
+            if !demo, let synced = Fmt.date(app.pairedComputer?.lastSyncedAt) ?? (phone ? Mirror.lastSynced : nil) {
                 Text("Last synced with your computer \(Fmt.rel(iso(synced))).").font(.footnote).foregroundStyle(Palette.muted)
             }
             HStack(spacing: 10) {

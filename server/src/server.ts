@@ -50,6 +50,8 @@ import {
   openRouterUsage,
   geminiUsage,
   adjustGeminiUsage,
+  applyPhonePush,
+  phoneSnapshotChats,
   type ProviderUsage,
 } from "@syph/core";
 
@@ -103,7 +105,7 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
   }
 
   // ----- State -----
-  route("GET", "/api/state", () => {
+  const buildState = () => {
     const cfg = home.config();
     return {
       config: { ...cfg, hasOpenRouterKey: !!home.env("OPENROUTER_API_KEY"), hasMiniMaxKey: !!home.env("MINIMAX_API_KEY"), hasGeminiKey: !!home.env("GEMINI_API_KEY"), hasChatGpt: hasChatGptAuth(home) },
@@ -123,7 +125,8 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
       github: h.githubState(),
       browser: h.browser.getState(),
     };
-  });
+  };
+  route("GET", "/api/state", () => buildState());
   route("GET", "/api/models", () => h.models());
   route("GET", "/api/browser", () => h.browser.getState());
   route("POST", "/api/browser/cmd", (_q, _s, _p, body) => h.browser.exec(body ?? {}, false));
@@ -519,9 +522,11 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
     const st = statSync(abs);
     if (!st.isFile()) throw httpError(400, "Not a file.");
     const type = FILE_MIME[extname(abs).toLowerCase()] ?? "application/octet-stream";
-    const headers: Record<string, string | number> = { "content-type": type, "content-length": st.size, "cache-control": "no-store", "x-content-type-options": "nosniff" };
-    // Anything but a PDF (which needs the browser's viewer) is shown without scripts or access to Syph.
-    if (type !== "application/pdf") headers["content-security-policy"] = "sandbox; default-src 'none'; img-src data: blob: 'self'; media-src 'self'; style-src 'unsafe-inline'";
+    const safeName = basename(abs).replace(/[^\x20-\x7e]|["\\]/g, "_");
+    const headers: Record<string, string | number> = { "content-type": type, "content-length": st.size, "content-disposition": `inline; filename="${safeName}"`, "cache-control": "no-store", "x-content-type-options": "nosniff" };
+    // Anything but a PDF (the browser's viewer) or an Office file (Quick Look on the phone) is shown without scripts or access to Syph.
+    const nativeViewer = type === "application/pdf" || type.startsWith("application/vnd.openxmlformats-") || type.startsWith("application/vnd.ms-");
+    if (!nativeViewer) headers["content-security-policy"] = "sandbox; default-src 'none'; img-src data: blob: 'self'; media-src 'self'; style-src 'unsafe-inline'";
     res.writeHead(200, headers);
     createReadStream(abs).pipe(res);
     return SKIP;
@@ -618,12 +623,59 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
   route("DELETE", "/api/connectors/:id", async (_q, _s, p) => (await C.remove(p.id), changed({ ok: true })));
 
   // ----- Phone (QR pairing). Managing phones is only allowed from this computer. -----
-  route("GET", "/api/phone", () => phone.status());
+  // Sharing provider keys with paired phones is off unless the user turns it on.
+  const shareKeys = () => home.config().phone?.shareKeysForOffline === true;
+  const phoneStatus = () => ({ ...phone.status(), shareKeysForOffline: shareKeys() });
+  route("GET", "/api/phone", () => phoneStatus());
+  route("PUT", "/api/phone/options", (_q, _s, _p, body) => {
+    if (typeof body?.shareKeysForOffline === "boolean") home.saveConfig({ phone: { ...home.config().phone, shareKeysForOffline: body.shareKeysForOffline } });
+    return phoneStatus();
+  });
   route("POST", "/api/phone/pair", () => phone.startPairing());
-  route("DELETE", "/api/phone/pair", () => (phone.cancelPairing(), phone.status()));
-  route("DELETE", "/api/phone/devices/:id", (_q, _s, p) => (phone.removeDevice(p.id), phone.status()));
+  route("DELETE", "/api/phone/pair", () => (phone.cancelPairing(), phoneStatus()));
+  route("DELETE", "/api/phone/devices/:id", (_q, _s, p) => (phone.removeDevice(p.id), phoneStatus()));
   // Called by the phone itself with the code from the QR.
   route("POST", "/api/pair", (_q, _s, _p, body) => phone.pair(body?.code, body?.name));
+
+  // ----- Phone sync: find this computer again, pull a snapshot, push what the phone did on its own -----
+  route("GET", "/api/ping", () => phone.pingInfo());
+  route("GET", "/api/sync/snapshot", (req) => {
+    const q = qs(req);
+    const limit = Number(q.get("limit") ?? 40) || 40;
+    return {
+      ...phone.pingInfo(),
+      syncedAt: new Date().toISOString(),
+      shareKeysForOffline: shareKeys(),
+      state: buildState(),
+      chats: q.get("includeChats") === "0" ? [] : phoneSnapshotChats(home, { since: q.get("since") ?? undefined, limit, live: h.liveChats() }),
+    };
+  });
+  route("GET", "/api/sync/keys", () => {
+    if (!shareKeys()) return { shared: false, keys: {} };
+    const keys: Record<string, string> = {};
+    const or = home.env(KEY), mm = home.env(MM), gm = home.env(GM);
+    if (or) keys.openrouter = or;
+    if (mm) keys.minimax = mm;
+    if (gm) keys.gemini = gm;
+    return { shared: true, keys };
+  });
+  route("POST", "/api/sync/push", (_q, _s, _p, body) => {
+    const result = applyPhonePush(home, body ?? {}, {
+      isLive: (id) => h.isLive(id),
+      startChat: (id, text, o) => h.startChat(id, text, o),
+      queueMessage: (id, text) => h.queueMessage(id, text),
+      stopChat: (id) => h.stopChat(id),
+      // Same as DELETE /api/chats/:id: a project thread leaves its coordinator's list too.
+      removeChat: (id) => {
+        const c = store.getChat(home, id);
+        h.terminal.runningFor(id).forEach((e) => h.terminal.stop(e.id));
+        if (c?.role === "thread" && c.parentId) h.threads.remove(c.parentId, id);
+        else store.deleteChat(home, id);
+      },
+    });
+    if (result.importedChats || result.queuedRuns || result.deletedChats || Object.keys(result.projectIdMap).length) h.chatsChanged();
+    return result;
+  });
 
   const uiDir = opts.uiDir ?? UI_DIST;
   // Routes a phone may not call: managing phones, and opening things on this computer's screen.
@@ -636,7 +688,7 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
         // The phone listener: API only, no browsers, and every call but pairing needs a paired phone's token.
         if (req.headers.origin) throw httpError(403, "Requests must come from the Syph app.");
         if (!url.pathname.startsWith("/api/") || PHONE_BLOCKED.test(url.pathname)) throw httpError(404, "Not available to phones.");
-        if (!(req.method === "POST" && url.pathname === "/api/pair") && !phone.authenticate(req)) throw httpError(401, "This phone isn't paired with Syph. Scan the QR code in Settings → Phone on your computer.");
+        if (!(req.method === "POST" && url.pathname === "/api/pair") && !phone.authenticate(req)) throw httpError(401, "This phone isn't paired with Syph. Click Connect phone in Syph on your computer and scan the QR code.");
       } else {
         // Only this machine's own pages may call the API: blocks other websites (and DNS rebinding)
         // from driving Syph through the browser.

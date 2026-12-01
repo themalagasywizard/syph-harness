@@ -1,11 +1,12 @@
-// Phone access: pair the Syph iPhone app by scanning a QR code, then let it use the API over the local network.
+// Phone access: pair the Syph iPhone app by scanning a QR code, then let it reconnect seamlessly
+// over Wi-Fi (including automatic LAN discovery when DHCP changes your IP) or Tailscale.
 //
-// - The normal server stays on 127.0.0.1. Phones get a second listener on the local network, started only
-//   while pairing or once a phone is paired, on its own port.
-// - Every request on that listener needs a device token (Authorization: Bearer …), except the pairing call.
-// - A pairing code is random, single use, and expires after 10 minutes. The QR holds the address and the code.
-// - Device tokens are stored hashed in secrets/devices.json, out of reach of Syph's file tools. Remove a phone
-//   in Settings to cut it off at once.
+// - The normal server stays on 127.0.0.1. Phones get a second listener on 0.0.0.0, started only
+//   while pairing or once a phone is paired, on its own port (default 7338).
+// - Every request on that listener needs a device token (Authorization: Bearer …), except pairing.
+// - A pairing code is random, single use, and expires after 10 minutes. The QR holds the primary
+//   address, all alternate addresses (LAN + Tailscale + mDNS .local), the stable serverId, and code.
+// - Device tokens are stored hashed in secrets/devices.json, out of reach of Syph's file tools.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type RequestListener, type Server } from "node:http";
@@ -13,6 +14,7 @@ import { hostname, networkInterfaces } from "node:os";
 import { dirname } from "node:path";
 import QRCode from "qrcode";
 import type { Home } from "@syph/core";
+import { LanDiscovery } from "./discovery.ts";
 
 export interface Device {
   id: string;
@@ -20,6 +22,13 @@ export interface Device {
   tokenHash: string;
   createdAt: string;
   lastSeen?: string;
+}
+
+export interface NetworkEndpoint {
+  ip: string;
+  url: string;
+  kind: "lan" | "tailscale" | "mdns";
+  iface: string;
 }
 
 const CODE_TTL_MS = 10 * 60_000;
@@ -30,12 +39,49 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 export class PhoneAccess {
   private lan: Server | null = null;
   private lanPort = 0;
+  private discovery: LanDiscovery | null = null;
   private code: { value: string; expires: number } | null = null;
   private badCodes = 0;
   private readonly file: string;
+  private readonly idFile: string;
+  private cachedServerId: string | null = null;
 
   constructor(private home: Home, private handler: RequestListener, private preferredPort: number) {
     this.file = home.path("secrets", "devices.json");
+    this.idFile = home.path("secrets", "server-id");
+  }
+
+  /** Stable identifier for this Syph computer so paired phones recognize it across IP changes. */
+  serverId(): string {
+    if (this.cachedServerId) return this.cachedServerId;
+    try {
+      if (existsSync(this.idFile)) {
+        const saved = readFileSync(this.idFile, "utf8").trim();
+        if (saved.length >= 8) {
+          this.cachedServerId = saved;
+          return saved;
+        }
+      }
+    } catch {
+      /* generate fresh below */
+    }
+    const fresh = randomBytes(8).toString("hex");
+    try {
+      mkdirSync(dirname(this.idFile), { recursive: true });
+      writeFileSync(this.idFile, fresh, { mode: 0o600 });
+    } catch {
+      /* ignore write error in read-only test envs */
+    }
+    this.cachedServerId = fresh;
+    return fresh;
+  }
+
+  computerName(): string {
+    return hostname().replace(/\.local$/i, "");
+  }
+
+  port(): number {
+    return this.lanPort;
   }
 
   /** Start the phone listener at launch if a phone is already paired. */
@@ -61,11 +107,36 @@ export class PhoneAccess {
     return this.devices().map(({ tokenHash: _t, ...d }) => d);
   }
 
+  endpoints(port = this.lanPort || this.preferredPort): NetworkEndpoint[] {
+    return networkEndpoints(port, this.computerName());
+  }
+
+  urls(port = this.lanPort || this.preferredPort): string[] {
+    return this.endpoints(port).map((e) => e.url);
+  }
+
+  pingInfo() {
+    const port = this.lanPort || this.preferredPort;
+    return {
+      ok: true,
+      serverId: this.serverId(),
+      computer: this.computerName(),
+      port,
+      urls: this.urls(port),
+      time: new Date().toISOString(),
+    };
+  }
+
   status() {
+    const endpoints = this.endpoints();
     return {
       listening: !!this.lan,
       port: this.lanPort || null,
+      serverId: this.serverId(),
+      computer: this.computerName(),
       addresses: lanAddresses(),
+      endpoints,
+      tailscale: endpoints.find((e) => e.kind === "tailscale")?.ip ?? null,
       pairing: this.code && this.code.expires > Date.now() ? { expiresAt: new Date(this.code.expires).toISOString() } : null,
       devices: this.publicDevices(),
     };
@@ -74,14 +145,36 @@ export class PhoneAccess {
   /** Make a fresh pairing code and the QR the phone scans. */
   async startPairing() {
     await this.ensureListening();
-    const addresses = lanAddresses();
-    if (!addresses.length) throw Object.assign(new Error("This computer isn't on a network. Connect to Wi-Fi, then try again."), { status: 409 });
+    this.discovery?.announce();
+    const endpoints = this.endpoints(this.lanPort);
+    const ipEndpoints = endpoints.filter((e) => e.kind !== "mdns");
+    if (!ipEndpoints.length) {
+      throw Object.assign(new Error("This computer isn't on a network. Connect to Wi-Fi or Tailscale, then try again."), { status: 409 });
+    }
     this.code = { value: randomBytes(16).toString("base64url"), expires: Date.now() + CODE_TTL_MS };
     this.badCodes = 0;
-    const url = `http://${addresses[0]}:${this.lanPort}`;
-    const link = `syph://pair?url=${encodeURIComponent(url)}&code=${this.code.value}&name=${encodeURIComponent(hostname().replace(/\.local$/, ""))}`;
+    const primaryUrl = ipEndpoints[0].url;
+    const allUrls = endpoints.map((e) => e.url);
+    const params = new URLSearchParams({
+      url: primaryUrl,
+      code: this.code.value,
+      name: this.computerName(),
+      id: this.serverId(),
+    });
+    if (allUrls.length > 1) params.set("urls", allUrls.join(","));
+    const link = `syph://pair?${params.toString()}`;
     const svg = await QRCode.toString(link, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#0d0d0c", light: "#ffffff" } });
-    return { link, url, svg, expiresAt: new Date(this.code.expires).toISOString(), addresses, port: this.lanPort };
+    return {
+      link,
+      url: primaryUrl,
+      urls: allUrls,
+      endpoints,
+      svg,
+      expiresAt: new Date(this.code.expires).toISOString(),
+      addresses: ipEndpoints.map((e) => e.ip),
+      port: this.lanPort,
+      serverId: this.serverId(),
+    };
   }
 
   cancelPairing() {
@@ -89,7 +182,7 @@ export class PhoneAccess {
     this.stopIfUnused();
   }
 
-  /** Called by the phone with the code from the QR. Returns its long-lived token, once. */
+  /** Called by the phone with the code from the QR. Returns its long-lived token + all reachable URLs, once. */
   pair(code: unknown, name: unknown) {
     const c = this.code;
     if (!c || c.expires < Date.now()) throw Object.assign(new Error("This pairing code has expired. Show a new QR code in Syph on your computer."), { status: 410 });
@@ -104,9 +197,17 @@ export class PhoneAccess {
       name: (typeof name === "string" && name.trim().slice(0, 60)) || "iPhone",
       tokenHash: sha(token),
       createdAt: new Date().toISOString(),
+      lastSeen: new Date().toISOString(),
     };
     this.save([...this.devices(), device]);
-    return { token, deviceId: device.id, computer: hostname().replace(/\.local$/, "") };
+    return {
+      token,
+      deviceId: device.id,
+      serverId: this.serverId(),
+      computer: this.computerName(),
+      port: this.lanPort || this.preferredPort,
+      urls: this.urls(),
+    };
   }
 
   removeDevice(id: string) {
@@ -136,17 +237,31 @@ export class PhoneAccess {
     });
     this.lanPort = await listenOn(server, this.preferredPort).catch(() => listenOn(server, 0));
     this.lan = server;
+    if (!this.discovery) {
+      this.discovery = new LanDiscovery({
+        serverId: this.serverId(),
+        computer: this.computerName(),
+        port: this.lanPort,
+        lanIps: () => this.endpoints(this.lanPort).filter((e) => e.kind === "lan").map((e) => e.ip),
+        urls: () => this.urls(this.lanPort),
+      });
+      this.discovery.start();
+    }
     console.log(`Phone access on port ${this.lanPort} (${lanAddresses().join(", ") || "no network"})`);
   }
 
   private stopIfUnused() {
     if (!this.lan || this.devices().length || (this.code && this.code.expires > Date.now())) return;
+    this.discovery?.close();
+    this.discovery = null;
     this.lan.close();
     this.lan = null;
     this.lanPort = 0;
   }
 
   close() {
+    this.discovery?.close();
+    this.discovery = null;
     this.lan?.close();
   }
 }
@@ -168,15 +283,64 @@ function safeEqual(a: string, b: string) {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-/** This computer's private IPv4 addresses, Wi-Fi/Ethernet first. */
-export function lanAddresses(): string[] {
-  const out: string[] = [];
-  for (const [name, list] of Object.entries(networkInterfaces())) {
+const RFC1918 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
+const TAILSCALE_CGNAT = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
+const VIRTUAL_IFACE = /(vethernet|wsl|docker|hyper-v|vmware|virtualbox|vbox|loopback|bridge)/i;
+const PRIMARY_IFACE = /^((en|eth|wl)\d*|wi-?fi|ethernet)/i;
+
+/**
+ * All reachable endpoints for phones, ordered from fastest/most likely to fallback:
+ * 1. Primary LAN Wi-Fi / Ethernet IPv4 (handles Windows "WiFi 2", "Wi-Fi", macOS "en0", Linux "wlan0")
+ * 2. Tailscale IPv4 (100.64.0.0/10 — static across DHCP renewals and works off-LAN!)
+ * 3. Other private IPv4 interfaces (excluding virtual/WSL/Docker unless nothing else exists)
+ * 4. mDNS `<computer>.local` hostname fallback
+ */
+export function networkEndpoints(port: number, computer = hostname().replace(/\.local$/i, "")): NetworkEndpoint[] {
+  const primaryLan: NetworkEndpoint[] = [];
+  const tailscale: NetworkEndpoint[] = [];
+  const otherLan: NetworkEndpoint[] = [];
+  const virtualLan: NetworkEndpoint[] = [];
+  const seen = new Set<string>();
+
+  for (const [iface, list] of Object.entries(networkInterfaces())) {
     for (const a of list ?? []) {
-      if (a.family !== "IPv4" || a.internal) continue;
-      if (!/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)) continue;
-      out.push(/^(en|eth|wl|Wi-Fi|Ethernet)/i.test(name) ? a.address : `~${a.address}`);
+      if (a.family !== "IPv4" || a.internal || seen.has(a.address)) continue;
+      if (TAILSCALE_CGNAT.test(a.address)) {
+        seen.add(a.address);
+        tailscale.push({ ip: a.address, url: `http://${a.address}:${port}`, kind: "tailscale", iface });
+      } else if (RFC1918.test(a.address)) {
+        seen.add(a.address);
+        const ep: NetworkEndpoint = { ip: a.address, url: `http://${a.address}:${port}`, kind: "lan", iface };
+        if (VIRTUAL_IFACE.test(iface)) virtualLan.push(ep);
+        else if (PRIMARY_IFACE.test(iface)) primaryLan.push(ep);
+        else otherLan.push(ep);
+      }
     }
   }
-  return out.sort().map((a) => a.replace(/^~/, ""));
+
+  const byIp = (a: NetworkEndpoint, b: NetworkEndpoint) => a.ip.localeCompare(b.ip);
+  const out = [
+    ...primaryLan.sort(byIp),
+    ...tailscale.sort(byIp),
+    ...otherLan.sort(byIp),
+    ...(primaryLan.length || otherLan.length ? [] : virtualLan.sort(byIp)),
+  ];
+
+  const cleanHost = computer.replace(/[^a-zA-Z0-9-]/g, "");
+  if (cleanHost && out.some((e) => e.kind === "lan")) {
+    out.push({
+      ip: `${cleanHost}.local`,
+      url: `http://${cleanHost}.local:${port}`,
+      kind: "mdns",
+      iface: "Bonjour",
+    });
+  }
+  return out;
+}
+
+/** This computer's reachable IPv4 addresses (LAN Wi-Fi/Ethernet first, then Tailscale). */
+export function lanAddresses(): string[] {
+  return networkEndpoints(7338)
+    .filter((e) => e.kind !== "mdns")
+    .map((e) => e.ip);
 }

@@ -7,6 +7,7 @@ import { EvolveView } from "./views/Evolve";
 import { SkillsView } from "./views/Skills";
 import { SettingsView } from "./views/Settings";
 import { ConnectorsView } from "./views/Connectors";
+import { PhoneView } from "./components/PhonePairing";
 import { api, subscribe, type AppState, type BrowserState, type Job } from "./api";
 import { FilePanel } from "./components/FilePreview";
 import { BrowserPane } from "./components/BrowserPane";
@@ -34,6 +35,7 @@ export type View =
   | { kind: "evolve" }
   | { kind: "skills"; name?: string }
   | { kind: "settings"; section?: string; item?: string }
+  | { kind: "phone" }
   | { kind: "connectors" };
 
 interface Ctx {
@@ -66,7 +68,7 @@ function readHash(): View {
   if (kind === "page") return { kind, ext: id ?? "", id: path.split("/")[2] ?? "" };
   if (kind === "skills") return { kind, name: id ? decodeURIComponent(id) : undefined };
   if (kind === "settings") return { kind, section: id, item: q.get("item") ?? undefined };
-  if (kind === "tasks" || kind === "evolve" || kind === "connectors") return { kind };
+  if (kind === "phone" || kind === "tasks" || kind === "evolve" || kind === "connectors") return { kind };
   return { kind: "chat", chatId: id, projectId: q.get("project") ?? undefined, draft: q.get("draft") ?? undefined, send: q.get("send") === "1" };
 }
 
@@ -232,6 +234,7 @@ export default function App() {
               {view.kind === "evolve" && <EvolveView />}
               {view.kind === "skills" && <SkillsView name={view.name} />}
               {view.kind === "settings" && <SettingsView key={`${view.section ?? ""}/${view.item ?? ""}`} section={view.section} item={view.item} />}
+              {view.kind === "phone" && <PhoneView />}
               {view.kind === "connectors" && <ConnectorsView />}
             </>
           )}
