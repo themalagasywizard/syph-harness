@@ -172,6 +172,13 @@ struct LivingMark: View {
     @State private var clock = LivingClock()
     @State private var settling = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(macOS)
+    /// On the Mac the mark rests while its window is in the background.
+    @Environment(\.controlActiveState) private var activeState
+    private var background: Bool { activeState == .inactive }
+    #else
+    private var background: Bool { false }
+    #endif
 
     private var target: LivingClock.Target {
         switch mode {
@@ -184,7 +191,8 @@ struct LivingMark: View {
     private var animating: Bool { mode != .idle || settling }
 
     var body: some View {
-        TimelineView(.animation(paused: !animating)) { tl in
+        // 30 frames a second is smooth for this motion and halves the drawing cost.
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animating || background)) { tl in
             Canvas { ctx, sz in
                 let now = tl.date.timeIntervalSinceReferenceDate
                 let s = clock.advance(now: now, target: target, calm: reduceMotion)
