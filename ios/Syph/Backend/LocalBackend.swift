@@ -104,6 +104,9 @@ final class LocalBackend: SyphBackend, @unchecked Sendable {
         ((try? Data(contentsOf: chatsURL)).flatMap { try? JSONDecoder().decode([Chat].self, from: $0) } ?? []).filter { !$0.turns.isEmpty }
     }
 
+    /// Phone chats and other changes (projects, prompts for the computer, deletions) not synced yet.
+    static var pendingCount: Int { pendingChats().count + PhoneOutbox.load().count }
+
     /// After a sync: drop the phone chats the computer now has.
     static func removeSynced(_ ids: Set<String>) {
         let left = ((try? Data(contentsOf: chatsURL)).flatMap { try? JSONDecoder().decode([Chat].self, from: $0) } ?? []).filter { !ids.contains($0.id) }
@@ -145,7 +148,9 @@ final class LocalBackend: SyphBackend, @unchecked Sendable {
             ChatSummary(id: c.id, title: c.title, projectId: c.projectId, model: c.model, updatedAt: c.updatedAt,
                         status: running.contains(c.id) ? "running" : nil, pinned: c.pinned)
         }
-        let fromComputer = (mirror?.chats ?? []).filter { $0.role != "thread" }
+        let outbox = PhoneOutbox.load()
+        let deleted = Set(outbox.deletedChatIds)
+        let fromComputer = (mirror?.chats ?? []).filter { $0.role != "thread" && !deleted.contains($0.id) }
         var cfg = mirror?.config ?? Config(
             providers: [], defaults: Defaults(chatModel: defaultModel, taskModel: defaultModel, reflectorModel: defaultModel, judgeModel: defaultModel),
             budgets: Budgets(dailyUsd: .init(chat: 0, tasks: 0, evolve: 0)), approval: Approval(autoAccept: .init(memory: false, skill: false)),
@@ -156,7 +161,11 @@ final class LocalBackend: SyphBackend, @unchecked Sendable {
         cfg.hasMiniMaxKey = PhoneKeys.key("minimax") != nil
         cfg.hasGeminiKey = PhoneKeys.key("gemini") != nil
         let all = (mine + fromComputer).sorted { ($0.updatedAt ?? "") > ($1.updatedAt ?? "") }
-        return AppState(config: cfg, projects: mirror?.projects ?? [], chats: all, pendingProposals: 0,
+        let phoneProjects = outbox.projects.map { p in
+            Project(id: p.id, name: p.name, description: p.description, color: p.color, updatedAt: p.createdAt,
+                    chatCount: mine.filter { $0.projectId == p.id }.count, taskCount: 0)
+        }
+        return AppState(config: cfg, projects: phoneProjects + (mirror?.projects ?? []), chats: all, pendingProposals: 0,
                         spend: Spend(chat: 0, tasks: 0, evolve: 0), strategies: mirror?.strategies ?? [], skills: mirror?.skills ?? [],
                         extensions: [], mcp: [], homePath: "this iPhone", workspacePath: nil, github: nil)
     }
@@ -251,11 +260,23 @@ final class LocalBackend: SyphBackend, @unchecked Sendable {
     // MARK: Projects (read from the mirror)
 
     func project(_ id: String) async throws -> ProjectDetail {
+        if let p = PhoneOutbox.load().projects.first(where: { $0.id == id }) {
+            let cs = sync { chats }.filter { $0.projectId == id }.map { ChatSummary(id: $0.id, title: $0.title, projectId: id, model: $0.model, updatedAt: $0.updatedAt) }
+            return ProjectDetail(id: p.id, name: p.name, description: p.description, color: p.color, updatedAt: p.createdAt, folder: nil, repos: nil, instructions: p.instructions, files: [], chats: cs, tasks: [])
+        }
         guard let p = Mirror.state()?.projects.first(where: { $0.id == id }) else { throw SyphError.needsComputer("This project") }
         let cs = (Mirror.state()?.chats ?? []).filter { $0.projectId == id }
         return ProjectDetail(id: p.id, name: p.name, description: p.description, color: p.color, updatedAt: p.updatedAt, folder: p.folder, repos: p.repos, instructions: "", files: [], chats: cs, tasks: [])
     }
-    func createProject(name: String, description: String, instructions: String) async throws -> Project { throw SyphError.needsComputer("Making projects") }
+    /// A project made on the phone: it shows here at once and is made on the computer at the next sync.
+    func createProject(name: String, description: String, instructions: String) async throws -> Project {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty else { throw SyphError(message: "Give the project a name.") }
+        let p = PhoneOutbox.NewProject(id: "phone-proj-\(UUID().uuidString.lowercased())", name: n, description: description, instructions: instructions, color: nil, createdAt: iso(Date()))
+        PhoneOutbox.update { $0.projects.append(p) }
+        emit("chats")
+        return Project(id: p.id, name: p.name, description: p.description, updatedAt: p.createdAt, chatCount: 0, taskCount: 0)
+    }
     func updateProject(_ id: String, _ patch: JSONValue) async throws { throw SyphError.needsComputer("Changing projects") }
     func deleteProject(_ id: String) async throws { throw SyphError.needsComputer("Deleting projects") }
     func projectThreads(_ id: String) async throws -> ProjectThreads {
@@ -280,7 +301,7 @@ final class LocalBackend: SyphBackend, @unchecked Sendable {
     }
 
     func createChat(projectId: String?, model: String?) async throws -> Chat {
-        let c = Chat(id: "phone-\(UUID().uuidString.lowercased())", title: "New chat", projectId: nil, model: model ?? defaultModel, updatedAt: iso(Date()), turns: [])
+        let c = Chat(id: "phone-\(UUID().uuidString.lowercased())", title: "New chat", projectId: projectId, model: model ?? defaultModel, updatedAt: iso(Date()), turns: [])
         sync { chats.insert(c, at: 0) }
         persist()
         emit("chats")
@@ -296,7 +317,16 @@ final class LocalBackend: SyphBackend, @unchecked Sendable {
         persist()
     }
     func deleteChat(_ id: String) async throws {
-        guard sync({ chats.contains { $0.id == id } }) else { throw SyphError.needsComputer("Deleting a chat from your computer") }
+        guard sync({ chats.contains { $0.id == id } }) else {
+            // A chat from the computer: hide it here and delete it there at the next sync.
+            guard Mirror.state()?.chats.contains(where: { $0.id == id }) == true || Mirror.chat(id) != nil else { throw SyphError.needsComputer("Deleting a chat from your computer") }
+            PhoneOutbox.update { box in
+                box.prompts.removeAll { $0.chatId == id }
+                if !box.deletedChatIds.contains(id) { box.deletedChatIds.append(id) }
+            }
+            emit("chats")
+            return
+        }
         sync { chats.removeAll { $0.id == id } }
         persist()
         emit("chats")
@@ -319,7 +349,17 @@ final class LocalBackend: SyphBackend, @unchecked Sendable {
 
     func sendMessage(_ chatId: String, text: String, model: String?) async throws {
         guard var c = sync({ chats.first { $0.id == chatId } }) else {
-            throw SyphError(message: "This chat lives on your computer. Continue it on the phone to reply, or reconnect.")
+            // A chat from the computer: the message waits here and the computer answers it at the next sync.
+            guard var m = Mirror.chat(chatId) else {
+                throw SyphError(message: "This chat lives on your computer. Continue it on the phone to reply, or reconnect.")
+            }
+            let q = PhoneOutbox.Prompt(id: "q-\(UUID().uuidString.lowercased())", chatId: chatId, text: text, model: model ?? m.model, createdAt: iso(Date()))
+            PhoneOutbox.update { $0.prompts.append(q) }
+            m.turns.append(Turn(id: q.id, role: .user, content: text, createdAt: q.createdAt, local: true))
+            m.updatedAt = q.createdAt
+            Mirror.save(chat: m)
+            emit("chats")
+            return
         }
         let ref = model ?? c.model ?? defaultModel
         let (provider, _) = PhoneKeys.split(ref)

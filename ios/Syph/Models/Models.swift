@@ -818,3 +818,69 @@ struct ChatHit: Codable, Hashable, Sendable, Identifiable {
     var updatedAt: String
     var snippet: String?
 }
+
+// MARK: - Pairing and sync with the computer
+
+/// `GET /api/ping`: who answered, so the phone knows it found its own computer and not another Syph.
+struct PingResult: Codable, Hashable, Sendable {
+    var ok: Bool
+    var serverId: String
+    var computer: String
+    var port: Int?
+    var urls: [String]?
+}
+
+struct PairResult: Sendable {
+    var token: String
+    var serverId: String?
+    var computer: String?
+    /// Every address the computer may answer on, the one that worked first.
+    var urls: [URL]
+    var connectedUrl: URL
+}
+
+/// `GET /api/sync/snapshot`: the computer's state and the chats that changed.
+struct SyncSnapshot: Decodable, Sendable {
+    var serverId: String
+    var computer: String
+    var urls: [String]?
+    var syncedAt: String
+    var shareKeysForOffline: Bool?
+    var state: AppState
+    var chats: [Chat]
+
+    private enum CodingKeys: String, CodingKey { case serverId, computer, urls, syncedAt, shareKeysForOffline, state, chats }
+    /// Wraps one chat so a chat this app can't read is skipped instead of failing the whole snapshot.
+    private struct Lenient: Decodable {
+        var chat: Chat?
+        init(from decoder: Decoder) throws { chat = try? Chat(from: decoder) }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        serverId = try c.decode(String.self, forKey: .serverId)
+        computer = try c.decode(String.self, forKey: .computer)
+        urls = try c.decodeIfPresent([String].self, forKey: .urls)
+        syncedAt = try c.decode(String.self, forKey: .syncedAt)
+        shareKeysForOffline = try c.decodeIfPresent(Bool.self, forKey: .shareKeysForOffline)
+        state = try c.decode(AppState.self, forKey: .state)
+        chats = (try c.decodeIfPresent([Lenient].self, forKey: .chats) ?? []).compactMap(\.chat)
+    }
+}
+
+/// `GET /api/sync/keys`: empty unless "Share keys with iPhone" is on in Syph on the computer.
+struct SyncKeysResponse: Codable, Sendable {
+    var shared: Bool
+    var keys: [String: String]
+}
+
+/// `POST /api/sync/push`: what the computer did with what the phone sent.
+struct SyncPushResult: Codable, Sendable {
+    struct Failure: Codable, Sendable { var id: String; var error: String }
+    var ok: Bool
+    var syncedAt: String?
+    var projectIdMap: [String: String]?
+    var idMap: [String: String]?
+    var queuedRuns: Int?
+    var failed: [Failure]?
+}

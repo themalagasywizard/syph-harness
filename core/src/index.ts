@@ -27,3 +27,4 @@ export { Connectors, ConnectorError } from "./connectors/index.ts";
 export type { ConnectorStatus, ConnectorManifest } from "./connectors/types.ts";
 export { snapshot, preview, previewKind, canAccess, FileIndex, MIME as FILE_MIME, RISKY_OPEN, type Preview } from "./files/index.ts";
 export { listUi, getUi, checkUi, resetUi, removeUi, UI_ICONS, UI_SLOTS, type UiExtension, type UiItem } from "./ui-ext.ts";
+export { applyPhonePush, phoneSnapshotChats, type PhoneSyncRunner, type PhonePushResult } from "./phone-sync.ts";

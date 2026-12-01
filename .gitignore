@@ -18,3 +18,6 @@ secrets/
 xcuserdata/
 *.xcuserstate
 ios/build/
+# Python caches (skill scripts)
+__pycache__/
+*.pyc
