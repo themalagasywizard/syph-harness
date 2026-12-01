@@ -5,6 +5,7 @@ import { api, type ChatSummary } from "../api";
 import { Mark, Wordmark } from "./Logo";
 import { ExtIcon, Slot, useSidebarPages } from "../ext";
 import { shell } from "./TitleBar";
+import { openProject } from "../views/Projects";
 import { SearchBox, SearchResults, useSearchResults, useSearchShortcut, type SearchResult } from "./Search";
 
 export function Sidebar({ view, collapsed, toggle }: { view: View; collapsed: boolean; toggle: () => void }) {
@@ -61,6 +62,15 @@ export function Sidebar({ view, collapsed, toggle }: { view: View; collapsed: bo
   const pinned = chats.filter((c) => c.pinned && c.role !== "coordinator");
   const recent = chats.filter((c) => !c.pinned && !c.projectId && !c.role && !isTask(c));
   const tasks = chats.filter((c) => !c.pinned && isTask(c));
+
+  // A pinned project is "open" while its coordinator chat (or its settings page) is showing.
+  const isProjectOpen = (pid: string, coordId?: string) => {
+    if (view.kind === "projects") return view.projectId === pid;
+    if (view.kind !== "chat" || !view.chatId) return false;
+    if (coordId) return view.chatId === coordId;
+    const c = chats.find((x) => x.id === view.chatId);
+    return c?.role === "coordinator" && c.projectId === pid;
+  };
 
   const setPinned = async (id: string, pin: boolean) => {
     await api.patch(`/chats/${id}`, { pinned: pin });
@@ -119,7 +129,8 @@ export function Sidebar({ view, collapsed, toggle }: { view: View; collapsed: bo
         <div className="section-label">Pinned</div>
         {projects.length === 0 && pinned.length === 0 && <div className="hint side-empty">Projects and pinned chats show here.</div>}
         {projects.map((p) => (
-          <div key={p.id} className={`nav-item chat-row ${view.kind === "projects" && view.projectId === p.id ? "active" : ""}`} onClick={() => go({ kind: "projects", projectId: p.id })} role="button" tabIndex={0} title={p.name}>
+          // A project opens on its coordinator chat, like it does from the Projects page; its settings stay one click away there.
+          <div key={p.id} className={`nav-item chat-row ${isProjectOpen(p.id, p.coordinatorChatId) ? "active" : ""}`} onClick={() => (p.coordinatorChatId ? go({ kind: "chat", chatId: p.coordinatorChatId }) : openProject(go, p.id))} role="button" tabIndex={0} title={p.name}>
             <FolderClosed size={15} className="row-icon" style={{ color: p.color ?? "var(--faint)" }} />
             <span className="t">{p.name}</span>
           </div>
