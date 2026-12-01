@@ -104,8 +104,8 @@ struct SideMenu: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Settings").font(.body.weight(.semibold)).foregroundStyle(Palette.text)
                         HStack(spacing: 5) {
-                            StatusDot(status: app.loadError == nil ? "ok" : "error")
-                            Text(app.connection == .demo ? "Demo" : app.isStandalone ? "On this iPhone" : app.connection.label).font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
+                            StatusDot(status: app.syncStatus.dot, pulse: app.syncStatus.busy)
+                            Text(statusCaption).font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
                         }
                     }
                     Spacer()
@@ -128,6 +128,20 @@ struct SideMenu: View {
                     await app.refresh()
                 }
             }
+        }
+    }
+
+    /// Where the phone stands with its computer, and how much waits to sync.
+    private var statusCaption: String {
+        let waiting = app.pendingSyncCount > 0 ? " · \(app.pendingSyncCount) to sync" : ""
+        switch app.syncStatus {
+        case .none: return "Not connected"
+        case .demo: return "Demo"
+        case .phoneOnly: return "On this iPhone\(waiting)"
+        case .searching: return "Looking for \(app.pairedComputer?.name ?? "your computer")…"
+        case .syncing: return "Syncing with \(app.pairedComputer?.name ?? app.connection.label)…"
+        case .connected(let t): return "\(app.connection.label) · \(t)\(waiting)"
+        case .offline: return "Computer offline\(waiting)"
         }
     }
 

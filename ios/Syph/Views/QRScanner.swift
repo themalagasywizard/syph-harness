@@ -55,7 +55,7 @@ struct QRScannerView: UIViewControllerRepresentable {
     }
 }
 
-/// Full-screen pairing: point the camera at the QR in Syph on your computer (Settings → Phone).
+/// Full-screen pairing: point the camera at the QR in Syph on your computer (Connect phone in the sidebar).
 struct PairSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -95,7 +95,7 @@ struct PairSheet: View {
                         Text(error).font(.subheadline).foregroundStyle(.white).multilineTextAlignment(.center)
                     } else {
                         Text("Scan the QR code").font(.title3.weight(.semibold)).foregroundStyle(.white)
-                        Text("In Syph on your computer, open **Settings → Phone** and click **Show QR code**. Both devices need to be on the same Wi-Fi.")
+                        Text("In Syph on your computer, click **Connect phone** in the sidebar. Pair once: after that it finds your computer again over Wi-Fi or Tailscale.")
                             .font(.subheadline).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
                     }
                     Button("Enter code or address instead") { manual = true }
@@ -180,7 +180,7 @@ struct ManualConnectSheet: View {
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                 } footer: {
-                    Text("Paste the pairing link from Settings → Phone on your computer. In the iOS Simulator you can also use http://127.0.0.1:7337.")
+                    Text("Paste the pairing link from Connect phone on your computer. In the iOS Simulator you can also use http://127.0.0.1:7337.")
                 }
                 if let error { Section { Text(error).foregroundStyle(Palette.err) } }
             }

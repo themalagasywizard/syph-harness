@@ -33,22 +33,43 @@ final class RemoteBackend: SyphBackend, @unchecked Sendable {
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
     }
 
-    /// Trade the one-time code from the desktop's QR for this phone's device token.
-    static func pair(base: URL, code: String, name: String) async throws -> String {
+    /// Trade the one-time code from the desktop's QR for this phone's device token. The QR lists every
+    /// address the computer answers on (Wi-Fi, Tailscale, its .local name): each is tried in turn, so
+    /// pairing works even when one of them is blocked. A rejected code stops at once.
+    static func pair(urls: [URL], code: String, name: String) async throws -> PairResult {
+        var lastError: Error = SyphError(message: "Can't reach your computer. Check Syph is open and both devices are on the same Wi-Fi or Tailscale.")
+        for base in urls {
+            do {
+                return try await pairOne(base: base, code: code, name: name, known: urls)
+            } catch let e as PairRejected {
+                throw SyphError(message: e.message)
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
+    private struct PairRejected: Error { var message: String }
+
+    private static func pairOne(base: URL, code: String, name: String, known: [URL]) async throws -> PairResult {
         var req = URLRequest(url: URL(string: "/api/pair", relativeTo: base)!.absoluteURL)
         req.httpMethod = "POST"
-        req.timeoutInterval = 15
+        req.timeoutInterval = 8
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         req.httpBody = try JSONEncoder().encode(["code": code, "name": name])
         let data: Data, res: URLResponse
         do { (data, res) = try await URLSession.shared.data(for: req) }
-        catch { throw SyphError(message: "Can't reach your computer at \(base.host() ?? "?"). Check your phone and computer are on the same Wi-Fi, and Syph is open.") }
+        catch { throw SyphError(message: "Can't reach your computer at \(base.host() ?? "?"). Check Syph is open and both devices are on the same Wi-Fi or Tailscale.") }
         let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         if let http = res as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw SyphError(message: body?["error"] as? String ?? "Pairing failed (\(http.statusCode)).")
+            throw PairRejected(message: body?["error"] as? String ?? "Pairing failed (\(http.statusCode)).")
         }
-        guard let token = body?["token"] as? String else { throw SyphError(message: "Pairing failed: no token came back.") }
-        return token
+        guard let token = body?["token"] as? String else { throw PairRejected(message: "Pairing failed: no token came back.") }
+        let advertised = ((body?["urls"] as? [String]) ?? []).compactMap(URL.init(string:))
+        var seen = Set<String>()
+        let all = ([base] + advertised + known).filter { seen.insert($0.absoluteString).inserted }
+        return PairResult(token: token, serverId: body?["serverId"] as? String, computer: body?["computer"] as? String, urls: all, connectedUrl: base)
     }
 
     @discardableResult
@@ -349,5 +370,41 @@ final class RemoteBackend: SyphBackend, @unchecked Sendable {
         let r: [String: String] = try await call("POST", "/chats/import", ["phoneId": .string(phoneId), "title": .string(title), "projectId": .str(projectId), "model": .str(model), "turns": .array(list)])
         guard let id = r["id"] else { throw SyphError(message: "Syncing failed: no chat id came back.") }
         return id
+    }
+
+    // MARK: Finding the computer again and two-way sync
+
+    func ping() async throws -> PingResult { try await get("/ping") }
+
+    /// The computer's state plus chats changed since `since` (all recent ones when nil).
+    func syncSnapshot(since: String?) async throws -> SyncSnapshot { try await get(query("/sync/snapshot", ["since": since])) }
+
+    /// Provider keys, only when "Share keys with iPhone" is on in Syph on the computer.
+    func syncKeys() async throws -> SyncKeysResponse { try await get("/sync/keys") }
+
+    /// Everything the phone did on its own, in one call: new projects and chats, prompts for the computer to run, deletions.
+    func syncPush(chats: [Chat], outbox: PhoneOutbox) async throws -> SyncPushResult {
+        let chatList: [JSONValue] = chats.map { c in
+            let turns: [JSONValue] = c.turns.map { t in
+                var o: [String: JSONValue] = ["role": .string(t.role.rawValue), "content": .string(t.content)]
+                if let m = t.model { o["model"] = .string(m) }
+                if let at = t.createdAt { o["createdAt"] = .string(at) }
+                if let d = t.durationMs { o["durationMs"] = .number(d) }
+                return .object(o)
+            }
+            return ["phoneId": .string(c.id), "title": .string(c.title), "projectId": .str(c.projectId), "model": .str(c.model), "turns": .array(turns)]
+        }
+        let projects: [JSONValue] = outbox.projects.map { p in
+            ["id": .string(p.id), "name": .string(p.name), "description": .string(p.description), "instructions": .string(p.instructions), "color": .str(p.color)]
+        }
+        let prompts: [JSONValue] = outbox.prompts.map { q in
+            ["id": .string(q.id), "chatId": .string(q.chatId), "text": .string(q.text), "model": .str(q.model)]
+        }
+        return try await call("POST", "/sync/push", [
+            "projects": .array(projects),
+            "chats": .array(chatList),
+            "prompts": .array(prompts),
+            "deletedChatIds": .array(outbox.deletedChatIds.map { .string($0) }),
+        ])
     }
 }

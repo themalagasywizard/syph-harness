@@ -7,8 +7,12 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_syph._tcp</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Syph connects to the Syph app running on your computer.</string>
+	<string>Syph finds and syncs with the Syph app on your computer over your Wi-Fi, even after its address changes.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Syph uses the microphone when you dictate a message.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

@@ -249,7 +249,7 @@ private struct ChatScreen: View {
         let p = vm.project?.name
         if vm.isCoordinator { return [p, "Coordinator"].compactMap { $0 }.joined(separator: " · ") }
         if vm.isThread { return [p, "Thread"].compactMap { $0 }.joined(separator: " · ") }
-        if app.isStandalone { return vm.readOnly ? "From your computer · read only" : "On this iPhone" }
+        if app.isStandalone { return vm.readOnly ? "From your computer · runs there when it's back" : "On this iPhone" }
         return p
     }
 
@@ -315,8 +315,9 @@ private struct ChatScreen: View {
     private var composer: some View {
         VStack(spacing: 10) {
             Group {
+                if showSyncBar { ComposerSyncBar().transition(.move(edge: .bottom).combined(with: .opacity)) }
                 if let e = vm.error { ErrorBanner(text: e).transition(.move(edge: .bottom).combined(with: .opacity)) }
-                if vm.noKey {
+                if vm.noKey && !vm.readOnly {
                     HStack(spacing: 10) {
                         Image(systemName: "key.fill").foregroundStyle(Palette.warn)
                         Text("Add your \(Fmt.providerLabel(vm.keyProvider)) key in Settings\(app.isStandalone ? " on this phone" : "") to chat with \(Fmt.model(vm.model)).").font(.footnote)
@@ -344,20 +345,21 @@ private struct ChatScreen: View {
             }
 
             if vm.readOnly {
-                VStack(spacing: 10) {
-                    Text("This chat is on your computer. It syncs when you reconnect; you can also carry it on here.")
-                        .font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                    Button { Task { await vm.continueOnPhone() } } label: {
-                        Label("Continue on this phone", systemImage: "iphone").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.primary)
+                // A chat from the computer: a message sent here waits and runs there at the next sync.
+                HStack(spacing: 10) {
+                    Image(systemName: "desktopcomputer").foregroundStyle(Palette.muted)
+                    Text(app.pairedServer == nil ? "This chat is on your computer." : "Messages here wait for your computer and run there when it's back.")
+                        .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button("Continue here") { Task { await vm.continueOnPhone() } }.font(.footnote.weight(.semibold))
                 }
-                .padding(.horizontal, 16)
-            } else {
+                .padding(.horizontal, 20)
+            }
+            if !vm.readOnly || app.pairedServer != nil {
             HStack(alignment: .bottom, spacing: 8) {
                 plusMenu
                 if !vm.repos.isEmpty { RepoButton(vm: vm, actions: repoActions) { linkingRepo = true } }
-                TextField(vm.live != nil && app.capabilities.computer ? "Steer it while it works" : "Ask Syph", text: $vm.draft, axis: .vertical)
+                TextField(vm.readOnly ? "Message for your computer" : vm.live != nil && app.capabilities.computer ? "Steer it while it works" : "Ask Syph", text: $vm.draft, axis: .vertical)
                     .lineLimit(1...6)
                     .focused($focused)
                     .font(.body)
@@ -385,6 +387,15 @@ private struct ChatScreen: View {
         .animation(.smooth, value: repoActions.message)
         .animation(.smooth, value: vm.live == nil)
         .animation(.smooth, value: focused)
+    }
+
+    /// While paired: searching, syncing, the computer offline, or changes waiting to sync.
+    private var showSyncBar: Bool {
+        guard app.pairedServer != nil else { return false }
+        switch app.syncStatus {
+        case .searching, .syncing, .offline: return true
+        default: return app.pendingSyncCount > 0
+        }
     }
 
     private var plusMenu: some View {
@@ -870,5 +881,41 @@ private struct HeroEyebrow: View {
 private extension Text {
     func heroTitle() -> some View {
         self.tracking(-0.6).lineSpacing(2).foregroundStyle(Palette.text).lineLimit(2).minimumScaleFactor(0.7)
+    }
+}
+
+/// A slim line above the composer: where the phone stands with its computer, and a way to reconnect.
+private struct ComposerSyncBar: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        HStack(spacing: 10) {
+            StatusDot(status: app.syncStatus.dot, pulse: app.syncStatus.busy)
+            Text(message).font(.footnote.weight(.medium)).foregroundStyle(Palette.muted).lineLimit(1)
+            Spacer(minLength: 4)
+            if app.syncStatus.busy {
+                ProgressView().controlSize(.mini)
+            } else if app.isStandalone {
+                Button("Reconnect") { Haptic.tap(); Task { await app.reconnectNow() } }.font(.footnote.weight(.semibold))
+            } else if app.pendingSyncCount > 0 {
+                Button("Sync") { Haptic.tap(); Task { await app.syncWithComputer() } }.font(.footnote.weight(.semibold))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(Palette.surface2.opacity(0.9), in: Capsule())
+        .overlay(Capsule().strokeBorder(Palette.stroke))
+    }
+
+    private var message: String {
+        let n = app.pendingSyncCount
+        let waiting = n > 0 ? " · \(n) to sync" : ""
+        let name = app.pairedComputer?.name ?? "your computer"
+        switch app.syncStatus {
+        case .searching: return "Looking for \(name)…"
+        case .syncing: return "Syncing with \(name)…"
+        case .offline: return "\(name) is offline · working on this iPhone\(waiting)"
+        default: return "\(n) change\(n == 1 ? "" : "s") waiting to sync"
+        }
     }
 }

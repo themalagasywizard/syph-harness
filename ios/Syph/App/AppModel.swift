@@ -15,9 +15,43 @@ enum Connection: Equatable {
         case .standalone: return "This iPhone"
         case .remote(let u):
             if let name = UserDefaults.standard.string(forKey: "syph.computer.\(u.absoluteString)") { return name }
+            if let pc = PairedComputer.load(), !pc.name.isEmpty { return pc.name }
             return u.host().map { "\($0)\(u.port.map { ":\($0)" } ?? "")" } ?? u.absoluteString
         }
     }
+}
+
+/// Where the phone stands with its computer, for the side menu and the bar above the composer.
+enum SyncStatus: Equatable {
+    case none, demo
+    /// On the phone alone, never paired.
+    case phoneOnly
+    /// Looking for the paired computer (its saved addresses, then Bonjour).
+    case searching
+    case syncing
+    case connected(transport: String)
+    /// Paired, but the computer can't be reached: working on the phone.
+    case offline
+
+    var label: String {
+        switch self {
+        case .none: return "Not connected"
+        case .demo: return "Demo"
+        case .phoneOnly: return "On this iPhone"
+        case .searching: return "Looking for your computer…"
+        case .syncing: return "Syncing…"
+        case .connected(let t): return "Connected · \(t)"
+        case .offline: return "Computer offline · on this iPhone"
+        }
+    }
+    var dot: String {
+        switch self {
+        case .connected, .demo: return "ok"
+        case .searching, .syncing: return "running"
+        case .none, .phoneOnly, .offline: return "waiting"
+        }
+    }
+    var busy: Bool { self == .searching || self == .syncing }
 }
 
 /// Pages opened from the side menu, pushed over the chat.
@@ -55,10 +89,16 @@ final class AppModel {
     /// A short note about syncing between the phone and the computer, shown as a banner.
     var syncNote: String?
     var syncing = false
+    /// Looking for the paired computer at its saved addresses or with Bonjour.
+    var searching = false
+    /// Phone chats and other changes waiting to sync to the computer.
+    var pendingSyncCount = 0
     /// Bumped when a thread list may have changed (threads, chats).
     var threadsTick = 0
     private var probe: Task<Void, Never>?
     private var uploading = false
+    private let finder = ConnectionManager()
+    private var lastRediscover: Date?
 
     // Navigation: one chat on screen, a side menu, and pages pushed from it.
     var current: ChatRoute = .new(projectId: nil, draft: nil, key: UUID())
@@ -76,6 +116,10 @@ final class AppModel {
     init() {
         theme = ThemePreference(rawValue: UserDefaults.standard.string(forKey: "syph.theme") ?? "") ?? .dark
         let d = UserDefaults.standard
+        // Phones paired before computers had a stable id: remember that computer by its address until it answers /api/ping.
+        if PairedComputer.load() == nil, let s = d.string(forKey: "syph.server"), let u = URL(string: s), Keychain.token(for: u) != nil {
+            PairedComputer.save(PairedComputer(serverId: s, name: d.string(forKey: "syph.computer.\(s)") ?? (u.host() ?? "Syph"), urls: [u], lastUrl: u))
+        }
         switch d.string(forKey: "syph.connection") {
         case "demo": connect(.demo)
         case "standalone": connect(.standalone)
@@ -108,10 +152,41 @@ final class AppModel {
 
     var capabilities: BackendCapabilities { backend.capabilities }
     var isStandalone: Bool { connection == .standalone }
+    var pairedComputer: PairedComputer? { PairedComputer.load() }
     /// The computer this phone is paired with, if any (kept while working on the phone alone).
     var pairedServer: URL? {
+        if let pc = PairedComputer.load(), let u = pc.orderedUrls.first, Keychain.resolveToken(serverId: pc.serverId, urls: pc.urls) != nil { return u }
         guard let s = UserDefaults.standard.string(forKey: "syph.server"), let u = URL(string: s), Keychain.token(for: u) != nil || u.host() == "127.0.0.1" || u.host() == "localhost" else { return nil }
         return u
+    }
+
+    var syncStatus: SyncStatus {
+        switch connection {
+        case .none: return .none
+        case .demo: return .demo
+        case .standalone:
+            if searching { return .searching }
+            if syncing { return .syncing }
+            return pairedServer == nil ? .phoneOnly : .offline
+        case .remote(let u):
+            if searching { return .searching }
+            if syncing { return .syncing }
+            return loadError != nil ? .offline : .connected(transport: Self.transport(u))
+        }
+    }
+
+    private static func transport(_ u: URL) -> String {
+        guard let h = u.host() else { return "Wi-Fi" }
+        if h == "127.0.0.1" || h == "localhost" { return "This device" }
+        let parts = h.split(separator: ".").compactMap { Int($0) }
+        if parts.count == 4, parts[0] == 100, (64...127).contains(parts[1]) { return "Tailscale" }
+        return "Wi-Fi"
+    }
+
+    /// The device token for a computer address: by the paired computer's id, else by the address itself.
+    private func token(for u: URL) -> String? {
+        if let pc = PairedComputer.load(), let t = Keychain.resolveToken(serverId: pc.serverId, urls: [u] + pc.urls) { return t }
+        return Keychain.token(for: u)
     }
 
     var lastServer: String { UserDefaults.standard.string(forKey: "syph.server") ?? "http://127.0.0.1:7337" }
@@ -119,6 +194,7 @@ final class AppModel {
     func connect(_ c: Connection) {
         feed?.cancel()
         probe?.cancel()
+        finder.stopMonitoring()
         state = nil
         loadError = nil
         jobs = [:]
@@ -142,29 +218,49 @@ final class AppModel {
             backend = DemoBackend()
             d.set("demo", forKey: "syph.connection")
         case .remote(let u):
-            backend = RemoteBackend(base: u, token: Keychain.token(for: u))
+            backend = RemoteBackend(base: u, token: token(for: u))
             d.set("remote", forKey: "syph.connection")
             d.set(u.absoluteString, forKey: "syph.server")
         }
-        Task { await refresh() }
+        pendingSyncCount = LocalBackend.pendingCount
+        if c != .demo {
+            // A new network (Wi-Fi, cellular, Tailscale): look for the computer again.
+            finder.startMonitoring { [weak self] in
+                Task { @MainActor [weak self] in self?.networkChanged() }
+            }
+        }
+        Task {
+            await refresh()
+            if case .remote = c, connection == c, state != nil { await syncWithComputer() }
+        }
         listen()
     }
 
-    /// Pair with a computer from its QR link: `syph://pair?url=…&code=…&name=…`.
+    /// Pair with a computer from its QR link: `syph://pair?url=…&urls=…&code=…&name=…&id=…`.
+    /// `urls` lists every address the computer answers on (Wi-Fi, Tailscale, its .local name), `id` its stable id.
     func pair(link raw: String) async throws {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let comps = URLComponents(string: text), comps.scheme == "syph", comps.host == "pair",
               let urlString = comps.queryItems?.first(where: { $0.name == "url" })?.value, let base = URL(string: urlString),
               let code = comps.queryItems?.first(where: { $0.name == "code" })?.value else {
-            throw SyphError(message: "That isn't a Syph pairing code. In Syph on your computer, open Settings → Phone and show the QR code.")
+            throw SyphError(message: "That isn't a Syph pairing code. In Syph on your computer, click Connect phone and show the QR code.")
         }
-        let token = try await RemoteBackend.pair(base: base, code: code, name: UIDevice.current.name)
-        Keychain.setToken(token, for: base)
-        if let name = comps.queryItems?.first(where: { $0.name == "name" })?.value {
-            UserDefaults.standard.set(name, forKey: "syph.computer.\(base.absoluteString)")
+        func item(_ name: String) -> String? { comps.queryItems?.first(where: { $0.name == name })?.value }
+        var candidates = [base]
+        for part in (item("urls") ?? "").split(separator: ",") {
+            if let u = URL(string: String(part)), !candidates.contains(u) { candidates.append(u) }
         }
+        let r = try await RemoteBackend.pair(urls: candidates, code: code, name: UIDevice.current.name)
+        let serverId = r.serverId ?? item("id") ?? r.connectedUrl.absoluteString
+        let name = r.computer ?? item("name") ?? r.connectedUrl.host() ?? "Syph"
+        Keychain.setToken(r.token, for: r.connectedUrl)
+        Keychain.setToken(r.token, forServerId: serverId)
+        var pc = PairedComputer(serverId: serverId, name: name, urls: [], lastUrl: r.connectedUrl)
+        pc.merge(r.urls, active: r.connectedUrl)
+        PairedComputer.save(pc)
+        UserDefaults.standard.set(name, forKey: "syph.computer.\(r.connectedUrl.absoluteString)")
         Haptic.success()
-        connect(.remote(base))
+        connect(.remote(r.connectedUrl))
     }
 
     /// Checks a typed address answers like Syph before switching to it (works from the Simulator,
@@ -175,13 +271,27 @@ final class AppModel {
         if !s.contains("://") { s = "http://" + s }
         guard let u = URL(string: s), let host = u.host() else { throw SyphError(message: "That doesn't look like an address. Try 127.0.0.1:7337, or scan the QR code.") }
         let base = u.port == nil ? URL(string: "\(u.scheme ?? "http")://\(host):7337")! : URL(string: "\(u.scheme ?? "http")://\(host):\(u.port!)")!
-        _ = try await RemoteBackend(base: base, token: Keychain.token(for: base)).state()
+        let tok = Keychain.token(for: base)
+        let remote = RemoteBackend(base: base, token: tok)
+        _ = try await remote.state()
+        // Remember it by its id when it has one, so the phone finds it again at a new address.
+        if let ping = try? await remote.ping() {
+            if let tok { Keychain.setToken(tok, forServerId: ping.serverId) }
+            var pc = PairedComputer(serverId: ping.serverId, name: ping.computer, urls: [], lastUrl: base)
+            pc.merge((ping.urls ?? []).compactMap(URL.init(string:)), active: base)
+            PairedComputer.save(pc)
+        }
         connect(.remote(base))
     }
 
     /// Forget this computer's token, then go back to the welcome screen.
     func forgetConnection() {
         if case .remote(let u) = connection { Keychain.setToken(nil, for: u) }
+        if let pc = PairedComputer.load() {
+            Keychain.setToken(nil, forServerId: pc.serverId)
+            for u in pc.urls { Keychain.setToken(nil, for: u) }
+        }
+        PairedComputer.save(nil)
         connect(.none)
     }
 
@@ -192,19 +302,64 @@ final class AppModel {
             loadError = nil
             if case .remote = connection {
                 Mirror.save(state: s)
-                if !LocalBackend.pendingChats().isEmpty { await syncPhoneChats() }
+                if LocalBackend.pendingCount > 0 { await syncWithComputer() }
             }
         } catch {
             loadError = error.localizedDescription
-            // The computer is out of reach on launch: carry on on the phone if it has been used before.
-            if case .remote = connection, state == nil, !booted, Mirror.state() != nil || PhoneKeys.any {
-                booted = true
-                connect(.standalone)
-                syncNote = "Your computer isn't reachable, so Syph is working on this phone. Chats sync when it's back."
-                return
+            if case .remote = connection {
+                // The computer may have a new address: look for it there before giving up on it.
+                if await rediscover() { booted = true; return }
+                // Out of reach: carry on on the phone if it has been used before.
+                if Mirror.state() != nil || PhoneKeys.any {
+                    booted = true
+                    connect(.standalone)
+                    syncNote = "Your computer isn't reachable, so Syph is working on this phone. Chats sync when it's back."
+                    return
+                }
             }
         }
+        pendingSyncCount = LocalBackend.pendingCount
         booted = true
+    }
+
+    /// Back in the foreground: check on the computer (and sync), or look for it again.
+    func handleForeground() {
+        switch connection {
+        case .remote:
+            Task {
+                await refresh()
+                if case .remote = connection, state != nil, loadError == nil { await syncWithComputer() }
+            }
+        case .standalone:
+            if pairedServer != nil, !syncing { Task { await reconnectNow(quiet: true) } }
+        default: break
+        }
+    }
+
+    private func networkChanged() {
+        switch connection {
+        case .remote: Task { await refresh() }
+        case .standalone: if pairedServer != nil, !syncing { Task { await reconnectNow(quiet: true) } }
+        default: break
+        }
+    }
+
+    /// The computer stopped answering at its address: find it at another one (Tailscale, .local, a new
+    /// Wi-Fi address through Bonjour) and switch to it. At most every 20 seconds.
+    private func rediscover() async -> Bool {
+        guard case .remote(let current) = connection, let pc = PairedComputer.load(), !searching else { return false }
+        if let last = lastRediscover, Date().timeIntervalSince(last) < 20 { return false }
+        lastRediscover = Date()
+        searching = true
+        defer { searching = false }
+        guard let m = await finder.locate(pc, token: Keychain.resolveToken(serverId: pc.serverId, urls: pc.orderedUrls)) else { return false }
+        if m.url == current {
+            // Same address answering again (it was a blip): carry on.
+            if let s = try? await backend.state() { state = s; loadError = nil; return true }
+            return false
+        }
+        await reconnect(m)
+        return true
     }
 
     // MARK: Standalone and sync
@@ -215,35 +370,60 @@ final class AppModel {
         syncNote = pairedServer == nil ? nil : "Working on this phone. Chats sync to your computer when it's back."
     }
 
+    /// The paired computer, wherever it is now: its saved addresses at once, then Bonjour on this network.
+    private func locateComputer() async -> ConnectionManager.Match? {
+        if let pc = PairedComputer.load() {
+            return await finder.locate(pc, token: Keychain.resolveToken(serverId: pc.serverId, urls: pc.orderedUrls))
+        }
+        guard let u = pairedServer else { return nil }
+        return await finder.probeFirst([u], token: Keychain.token(for: u), serverId: nil)
+    }
+
     /// While on the phone alone, check now and then whether the paired computer is back.
     private func watchForComputer() {
         probe?.cancel()
-        guard let u = pairedServer else { return }
+        guard pairedServer != nil else { return }
         probe = Task { [weak self] in
             var wait: UInt64 = 8
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
                 wait = min(wait * 2, 60)
                 guard let self, !Task.isCancelled else { return }
-                if (try? await RemoteBackend(base: u, token: Keychain.token(for: u)).state()) != nil {
-                    await self.reconnect(u)
+                if let m = await self.locateComputer() {
+                    await self.reconnect(m)
                     return
                 }
             }
         }
     }
 
-    /// Try the paired computer now (the "Reconnect" button).
-    func reconnectNow() async {
-        guard let u = pairedServer else { return }
+    /// Try the paired computer now (the "Reconnect" button, or the app coming back to the foreground).
+    func reconnectNow(quiet: Bool = false) async {
+        guard pairedServer != nil, !searching else { return }
         syncing = true
-        defer { syncing = false }
-        do {
-            _ = try await RemoteBackend(base: u, token: Keychain.token(for: u)).state()
-            await reconnect(u)
-        } catch {
-            syncNote = "Still can't reach your computer. Check it's on the same Wi-Fi with Syph open."
+        searching = true
+        defer { syncing = false; searching = false }
+        if let m = await locateComputer() {
+            await reconnect(m)
+        } else if !quiet {
+            syncNote = "Still can't reach your computer. Check Syph is open on it, and that both are on the same Wi-Fi or Tailscale."
         }
+    }
+
+    /// Found the computer (maybe at a new address): remember where, switch to it and sync.
+    private func reconnect(_ m: ConnectionManager.Match) async {
+        var pc = PairedComputer.load() ?? PairedComputer(serverId: m.ping.serverId, name: m.ping.computer, urls: [], lastUrl: m.url)
+        let tok = Keychain.resolveToken(serverId: pc.serverId, urls: pc.orderedUrls + [m.url])
+        if pc.serverId != m.ping.serverId {
+            pc.serverId = m.ping.serverId
+            if let tok { Keychain.setToken(tok, forServerId: m.ping.serverId) }
+        }
+        if let tok, Keychain.token(for: m.url) == nil { Keychain.setToken(tok, for: m.url) }
+        pc.name = m.ping.computer
+        pc.merge((m.ping.urls ?? []).compactMap(URL.init(string:)), active: m.url)
+        PairedComputer.save(pc)
+        UserDefaults.standard.set(pc.name, forKey: "syph.computer.\(m.url.absoluteString)")
+        await reconnect(m.url)
     }
 
     private func reconnect(_ u: URL) async {
@@ -253,32 +433,71 @@ final class AppModel {
         }
         let open = activeChatId
         connect(.remote(u))
-        let map = await syncPhoneChats()
+        let map = await syncWithComputer()
         if let open, let mapped = map[open] ?? (open.hasPrefix("phone-") ? nil : open) { openChat(mapped) }
     }
 
-    /// Send the chats made on this phone to the computer, then drop them here. Returns phone id → computer id.
+    /// Two-way sync with the computer. Push: chats made on this phone, its projects, messages waiting for
+    /// chats on the computer (the computer runs them), deletions. Pull: the computer's state, recent chats
+    /// to read offline, and provider keys when "Share keys with iPhone" is on there.
+    /// Returns phone chat id → computer chat id.
     @discardableResult
-    func syncPhoneChats() async -> [String: String] {
-        guard case .remote = connection, !uploading else { return [:] }
-        let pending = LocalBackend.pendingChats()
-        guard !pending.isEmpty else { return [:] }
+    func syncWithComputer() async -> [String: String] {
+        guard case .remote(let base) = connection, let remote = backend as? RemoteBackend, !uploading else { return [:] }
         uploading = true
         syncing = true
-        defer { uploading = false; syncing = false }
+        defer { uploading = false; syncing = false; pendingSyncCount = LocalBackend.pendingCount }
         var map: [String: String] = [:]
-        for c in pending {
-            if let id = try? await backend.importChat(phoneId: c.id, title: c.title, projectId: c.projectId, model: c.model, turns: c.turns) {
-                map[c.id] = id
+
+        let chats = LocalBackend.pendingChats()
+        let outbox = PhoneOutbox.load()
+        if !chats.isEmpty || !outbox.isEmpty {
+            do {
+                let r = try await remote.syncPush(chats: chats, outbox: outbox)
+                map = r.idMap ?? [:]
+                LocalBackend.removeSynced(Set(map.keys))
+                PhoneOutbox.remove(sent: outbox)
+                var done: [String] = []
+                if !map.isEmpty { done.append("\(map.count) chat\(map.count == 1 ? "" : "s")") }
+                if !outbox.projects.isEmpty { done.append("\(outbox.projects.count) project\(outbox.projects.count == 1 ? "" : "s")") }
+                if let n = r.queuedRuns, n > 0 { done.append("\(n) message\(n == 1 ? "" : "s") for your computer to answer") }
+                syncNote = done.isEmpty ? "Synced with your computer." : "Synced " + done.joined(separator: ", ") + "."
+                if let failed = r.failed, let first = failed.first {
+                    syncNote = "\(failed.count) message\(failed.count == 1 ? "" : "s") couldn't run on your computer: \(first.error)"
+                }
+                Haptic.success()
+            } catch {
+                // An older Syph without /api/sync/push: chats one at a time through /api/chats/import.
+                for c in chats {
+                    if let id = try? await remote.importChat(phoneId: c.id, title: c.title, projectId: c.projectId, model: c.model, turns: c.turns) { map[c.id] = id }
+                }
+                LocalBackend.removeSynced(Set(map.keys))
+                if map.count < chats.count || !outbox.isEmpty { syncNote = "Some changes from this phone didn't sync yet. Syph will try again." }
+                else if !map.isEmpty { syncNote = "Synced \(map.count) chat\(map.count == 1 ? "" : "s") from this phone to your computer." }
             }
         }
-        LocalBackend.removeSynced(Set(map.keys))
-        if !map.isEmpty {
-            syncNote = "Synced \(map.count) chat\(map.count == 1 ? "" : "s") from this phone to your computer."
-            Haptic.success()
-            if let s = try? await backend.state() { state = s; Mirror.save(state: s) }
+
+        if let snap = try? await remote.syncSnapshot(since: PairedComputer.load()?.lastSyncedAt) {
+            state = snap.state
+            loadError = nil
+            Mirror.save(state: snap.state)
+            for c in snap.chats { Mirror.save(chat: c) }
+            var pc = PairedComputer.load() ?? PairedComputer(serverId: snap.serverId, name: snap.computer, urls: [], lastUrl: base)
+            if pc.serverId != snap.serverId, let t = remote.token { Keychain.setToken(t, forServerId: snap.serverId) }
+            pc.serverId = snap.serverId
+            pc.name = snap.computer
+            pc.merge((snap.urls ?? []).compactMap(URL.init(string:)), active: base)
+            pc.lastSyncedAt = snap.syncedAt
+            PairedComputer.save(pc)
+            // Keys come over only when the user turned on "Share keys with iPhone" on the computer.
+            if snap.shareKeysForOffline == true, let k = try? await remote.syncKeys(), k.shared {
+                for (provider, key) in k.keys where PhoneKeys.providers.contains(provider) && !key.isEmpty { PhoneKeys.set(provider, key) }
+            }
+        } else if !map.isEmpty || !outbox.isEmpty, let s = try? await remote.state() {
+            // An older Syph without /api/sync/snapshot.
+            state = s
+            Mirror.save(state: s)
         }
-        if map.count < pending.count { syncNote = "Some phone chats didn't sync yet. Syph will try again." }
         return map
     }
 
@@ -311,6 +530,7 @@ final class AppModel {
         case "job": if let j = e.job { jobs[j.id] = j }
         case "chats", "threads":
             threadsTick += 1
+            pendingSyncCount = LocalBackend.pendingCount
             Task { await refresh() }
         case "connectors": tick += 1
         case "task", "proposal":
