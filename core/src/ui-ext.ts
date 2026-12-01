@@ -40,6 +40,12 @@ export type UiAction =
   | { type: "form"; title: string; fields: { key: string; label: string; placeholder?: string; required?: boolean; multiline?: boolean }[]; submit?: string; then: UiAction }
   | { type: "clone_repo"; connector?: string; url: string; name?: string; hosts: string[]; then?: UiAction };
 
+/** A live value a page pushes up, so a button can show it (and keep counting while the page is closed). */
+export interface UiLive {
+  /** Key of the value. The page pushes it with parent.postMessage({ syph: "ext-state", key, value }). */
+  key: string;
+}
+
 export interface UiButton {
   id: string;
   slot: UiSlot;
@@ -49,6 +55,8 @@ export interface UiButton {
   tooltip?: string;
   /** Show only when this connector is connected, and/or only inside a project. */
   when?: { connector?: string; project?: boolean };
+  /** Show a live value in the button: a deadline counts down on its own, a label is shown as it is. */
+  live?: UiLive;
   action: UiAction;
 }
 
@@ -106,6 +114,7 @@ const buttonSchema = z.strictObject({
   icon: z.string().optional(),
   tooltip: z.string().max(200).optional(),
   when: z.strictObject({ connector: z.string().optional(), project: z.boolean().optional() }).optional(),
+  live: z.strictObject({ key: z.string().min(1).max(64) }).optional(),
   action: actionSchema,
 });
 const pageSchema = z.strictObject({ id: slug, slot: z.literal("sidebar"), type: z.literal("page"), label: z.string().min(1).max(40), icon: z.string().optional(), html: z.string().min(1).max(300_000) });
