@@ -8,6 +8,7 @@ export { nextRunOf } from "./scheduler.ts";
 export { complete, setTransport, registerMockModel, spendToday, BudgetError } from "./providers/llm.ts";
 export { miniMaxUsage, openRouterUsage, geminiUsage, recordGeminiUsage, adjustGeminiUsage, readGeminiLedger, nextMonthResetMs, parseMiniMaxRemains, tightest, type ProviderUsage, type UsageMeter, type GeminiMonthLedger } from "./providers/usage.ts";
 export { readTrace as _readTrace } from "./trace.ts";
+export { CHATGPT_MODELS, CHATGPT_DEFAULT, chatGptStatus, startChatGptLogin, completeChatGptLogin, cancelChatGptLogin, clearChatGptAuth, hasChatGptAuth, chatGptLimits } from "./providers/chatgpt.ts";
 export { listModels, getProfile, saveProfile, resolveModel, MINIMAX_MODELS, MINIMAX_DEFAULT, GEMINI_MODELS, GEMINI_DEFAULT, geminiPricing } from "./providers/models.ts";
 export { listStrategies, registerStrategy } from "./strategies/index.ts";
 export { listCases, runSuite, isHeldOut, caseFromRun } from "./evals/index.ts";

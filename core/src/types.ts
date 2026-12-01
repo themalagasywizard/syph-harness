@@ -306,6 +306,8 @@ export interface ChatRecord {
   pendingNotes?: string[];
   /** For a coordinator: when it was woken by threads lately (loop guard). */
   wakes?: string[];
+  /** A chat started on the iPhone app while it had no computer: its id there, so a repeated sync updates the same chat. */
+  phoneId?: string;
 }
 
 export interface Turn {
@@ -376,6 +378,8 @@ export interface FileRef {
   size: number;
   /** Path inside the workspace or project folder, when it is in one. */
   rel?: string;
+  /** A result of the run, shown in the answer. Other files the run made sit behind "more files". */
+  final?: boolean;
 }
 
 export interface Task {

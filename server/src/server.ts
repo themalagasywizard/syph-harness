@@ -37,6 +37,14 @@ import {
   type AgentEvent,
   MINIMAX_DEFAULT,
   GEMINI_DEFAULT,
+  CHATGPT_DEFAULT,
+  chatGptStatus,
+  startChatGptLogin,
+  completeChatGptLogin,
+  cancelChatGptLogin,
+  clearChatGptAuth,
+  hasChatGptAuth,
+  chatGptLimits,
   miniMaxUsage,
   openRouterUsage,
   geminiUsage,
@@ -97,7 +105,7 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
   route("GET", "/api/state", () => {
     const cfg = home.config();
     return {
-      config: { ...cfg, hasOpenRouterKey: !!home.env("OPENROUTER_API_KEY"), hasMiniMaxKey: !!home.env("MINIMAX_API_KEY"), hasGeminiKey: !!home.env("GEMINI_API_KEY") },
+      config: { ...cfg, hasOpenRouterKey: !!home.env("OPENROUTER_API_KEY"), hasMiniMaxKey: !!home.env("MINIMAX_API_KEY"), hasGeminiKey: !!home.env("GEMINI_API_KEY"), hasChatGpt: hasChatGptAuth(home) },
       projects: store.listProjects(home).map((p) => ({ ...p, folder: store.workspaceFor(home, p.id), chatCount: store.listChats(home).filter((c) => c.projectId === p.id && c.role === "thread").length, taskCount: store.listTasks(home).filter((t) => t.projectId === p.id).length })),
       chats: (() => {
         const live = h.liveChats();
@@ -214,6 +222,27 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
     return gmStatus();
   });
 
+  // ----- ChatGPT subscription (Codex sign-in; unofficial, so every failure is reported, never thrown at startup) -----
+  const gptStatus = () => chatGptStatus(home);
+  route("GET", "/api/chatgpt", () => gptStatus());
+  route("POST", "/api/chatgpt/login", () => startChatGptLogin(home));
+  route("POST", "/api/chatgpt/complete", async (_q, _s, _p, body) => {
+    const first = !hasChatGptAuth(home);
+    try {
+      await completeChatGptLogin(home, String(body?.url ?? ""));
+    } catch (e) {
+      throw httpError(400, (e as Error).message);
+    }
+    if (first && body?.makeDefault === true) home.saveConfig({ defaults: { ...home.config().defaults, chatModel: CHATGPT_DEFAULT, taskModel: CHATGPT_DEFAULT } });
+    return gptStatus();
+  });
+  route("POST", "/api/chatgpt/cancel", () => (cancelChatGptLogin(), gptStatus()));
+  route("DELETE", "/api/chatgpt", () => {
+    cancelChatGptLogin();
+    clearChatGptAuth(home);
+    return gptStatus();
+  });
+
   // ----- Usage: MiniMax plan windows, OpenRouter credit, and Gemini monthly credit ledger -----
   const usageCache = new Map<string, Promise<ProviderUsage>>();
   const usageAt = new Map<string, number>();
@@ -221,6 +250,11 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
     const provider = p.provider;
     const fresh = qs(req).get("fresh") === "1";
     const model = qs(req).get("model") ?? undefined;
+    if (provider === "chatgpt") {
+      if (!hasChatGptAuth(home)) return { provider, meters: [], checkedAt: Date.now(), error: "Not signed in to ChatGPT." };
+      const l = chatGptLimits(home);
+      return { provider, meters: l?.meters ?? [], checkedAt: l?.checkedAt ?? Date.now() };
+    }
     if (provider === "gemini") {
       if (!home.env(GM)) return { provider, meters: [], checkedAt: Date.now(), error: "No Google Gemini key saved." };
       return geminiUsage(home);
@@ -304,6 +338,16 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
     return { ...rest, running: h.isLive(p.id), progress: h.progressOf(p.id) };
   });
   route("POST", "/api/chats", (_q, _s, _p, body) => store.createChat(home, pick(body ?? {}, ["projectId", "title", "model"])));
+  // Chats the iPhone app had while it ran on its own, brought in when it reaches this computer again.
+  route("POST", "/api/chats/import", (_q, _s, _p, body) => {
+    try {
+      const c = store.importPhoneChat(home, { phoneId: String(body?.phoneId ?? ""), title: typeof body?.title === "string" ? body.title : undefined, projectId: typeof body?.projectId === "string" ? body.projectId : undefined, model: typeof body?.model === "string" ? body.model : undefined, turns: Array.isArray(body?.turns) ? body.turns : [] });
+      h.chatsChanged();
+      return { id: c.id, title: c.title };
+    } catch (e) {
+      throw httpError(400, (e as Error).message);
+    }
+  });
   route("PATCH", "/api/chats/:id", (_q, _s, p, body) => {
     const c = store.getChat(home, p.id);
     if (!c) throw httpError(404, "No such chat");

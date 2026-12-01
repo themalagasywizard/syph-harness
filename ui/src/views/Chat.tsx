@@ -225,9 +225,22 @@ function AttachmentChips({ items, uploading = 0, onRemove }: { items: Attachment
   );
 }
 
-function FileList({ files }: { files: FileRef[] }) {
+/** The answer's results (see markFinal in the core); everything else the run wrote folds behind one button. */
+function FileList({ files, live }: { files: FileRef[]; live?: boolean }) {
   const { showFile } = useApp();
-  return <div className="files">{files.map((f) => <FileCard key={f.path} f={f} onPreview={showFile} />)}</div>;
+  const [all, setAll] = useState(false);
+  const marked = files.some((f) => f.final !== undefined);
+  const results = live ? [] : marked ? files.filter((f) => f.final) : files.length <= 2 ? files : [];
+  const others = files.filter((f) => !results.includes(f));
+  const n = others.length;
+  const label = live ? `${n} file${n === 1 ? "" : "s"} so far` : `${n} ${results.length ? "more " : ""}file${n === 1 ? "" : "s"}`;
+  return (
+    <div className="files">
+      {results.map((f) => <FileCard key={f.path} f={f} onPreview={showFile} />)}
+      {n > 0 && <button className="files-more" onClick={() => setAll(!all)} aria-expanded={all}>{label} {all ? "▴" : "▾"}</button>}
+      {all && others.map((f) => <FileCard key={f.path} f={f} onPreview={showFile} />)}
+    </div>
+  );
 }
 
 interface Approval {
@@ -291,7 +304,7 @@ function AssistantTurn({ turn, chatId, streaming, approval, onApprove, note, sta
         {!!turn.plan?.length && <PlanCard steps={turn.plan} live={streaming} />}
         {!!turn.toolCalls?.length && <ToolGroup calls={turn.toolCalls} live={streaming} startedAt={startedAt} durationMs={turn.durationMs} />}
         {turn.toolCalls?.filter((t) => t.name === "propose_ui_change" && t.ok).map((t) => /\((pr_\w+)\)/.exec(t.result ?? "")?.[1]).filter(Boolean).map((pid) => <UiProposalCard key={pid} id={pid!} />)}
-        {!!turn.files?.length && <FileList files={turn.files} />}
+        {!!turn.files?.length && <FileList files={turn.files} live={streaming} />}
         {note && <div className="note">{note}</div>}
         {approval?.tool === "shell" && <CommandApproval args={(approval.args ?? {}) as any} reason={approval.reason} onAnswer={(a) => onApprove?.(a)} />}
         {approval && approval.tool !== "shell" && (
@@ -709,6 +722,7 @@ export function ChatView({ chatId, projectId: initialProject, draft: initialDraf
   const noKey = state && !state.config.hasOpenRouterKey && (model ?? "").startsWith("openrouter:");
   const noMiniMaxKey = state && !state.config.hasMiniMaxKey && (model ?? "").startsWith("minimax:");
   const noGeminiKey = state && !state.config.hasGeminiKey && (model ?? "").startsWith("gemini:");
+  const noChatGpt = state && !state.config.hasChatGpt && (model ?? "").startsWith("chatgpt:");
 
   const activeThreads = (threadData?.threads ?? []).filter((t) => !t.resolved);
   const needsThreads = activeThreads.filter((t) => t.threadState === "blocked" || t.status === "waiting").length;
@@ -858,6 +872,7 @@ export function ChatView({ chatId, projectId: initialProject, draft: initialDraf
         {error && <div className="banner bad">{error}</div>}
         {noKey && <div className="banner">Add your OpenRouter key in <a href="#/settings">Settings</a> to chat with {model?.replace("openrouter:", "")}.</div>}
         {noMiniMaxKey && <div className="banner">Add your MiniMax key in <a href="#/settings">Settings</a> to chat with {modelLabel(model)}.</div>}
+        {noChatGpt && <div className="banner">Sign in with your ChatGPT account in <a href="#/settings">Settings</a> to chat with {modelLabel(model)}.</div>}
         {noGeminiKey && <div className="banner">Add your Google Gemini key in <a href="#/settings">Settings</a> to chat with {modelLabel(model)}.</div>}
         <div
           className={`composer ${dragging ? "dragging" : ""}`}

@@ -45,7 +45,7 @@ import { folderFor, folderPrompt, linkedFolders, linkFolder, setFolderAccess, un
 import { Terminal, WIN } from "./terminal.ts";
 import { commandCwd } from "./tools/builtin.ts";
 import { statSync, existsSync as fileExists } from "node:fs";
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 
 /** Files people read: shown in the answer. Code and data files are shown only when the user asked for them. */
 const READABLE = /\.(md|markdown|txt|pdf|docx?|odt|rtf|xlsx?|ods|csv|tsv|pptx?|odp|key|html?|png|jpe?g|gif|webp|svg|bmp|mp3|wav|m4a|mp4|mov|webm|zip)$/i;
@@ -57,6 +57,30 @@ export function showInChat(path: string, request: string) {
   // Only an explicit ask for code ("write a script…", "give me the JSON") counts, or naming the file type.
   const wantsCode = /\b(write|create|make|build|generate|give me|send me|export|save)\b[^.?!\n]{0,60}\b(scripts?|code|programs?|functions?|modules?|snippets?|cli|json|yaml|config files?)\b/i.test(request);
   return wantsCode || (!!ext && new RegExp(`\\.${ext}\\b|\\b${ext}\\b`, "i").test(request));
+}
+
+/**
+ * Which of a run's files are its results, so the answer shows those and keeps the rest behind
+ * "more files": files that are gone are dropped; one file is the result; otherwise the files the
+ * answer names (by file name or path), and if it names none, the newest file in each folder.
+ */
+export function markFinal(files: FileRef[], answer: string): FileRef[] {
+  const live = files.filter((f) => fileExists(f.path));
+  if (live.length <= 1) return live.map((f) => ({ ...f, final: true }));
+  const text = answer.toLowerCase();
+  const named = (f: FileRef) => [f.name, f.rel, f.path].some((s) => !!s && text.includes(s.toLowerCase()));
+  let final = new Set(live.filter(named).map((f) => f.path));
+  if (!final.size) {
+    const newest = new Map<string, { path: string; at: number }>();
+    for (const f of live) {
+      const at = statSync(f.path).mtimeMs;
+      const dir = dirname(f.path);
+      if ((newest.get(dir)?.at ?? -1) <= at) newest.set(dir, { path: f.path, at });
+    }
+    final = new Set([...newest.values()].map((n) => n.path));
+  }
+  // Results first, in the order they were made.
+  return [...live.filter((f) => final.has(f.path)), ...live.filter((f) => !final.has(f.path))].map((f) => ({ ...f, final: final.has(f.path) }));
 }
 
 /** The command a shell-like call would run, for allow-lists. */
@@ -201,6 +225,11 @@ export class Harness {
   }
 
   private broadcast: Listener = (e) => this.listeners.forEach((l) => l(e));
+
+  /** Tell every window the chat list changed (a chat came in from outside a run, such as a phone sync). */
+  chatsChanged() {
+    this.broadcast({ type: "chats" });
+  }
 
   tools(): ToolRegistry {
     const appTools = [...this.connectors.tools(), ...this.mcp.flatMap((m) => m.tools)];
@@ -889,6 +918,7 @@ export class Harness {
         .map((m) => (m.role === "tool" ? { ...m, content: elideToolResult(m.content ?? "", 1500, ` (full output in run ${trace.runId})`) } : m));
       chat.history = [...history.map(stripImages), ...kept, { role: "assistant", content: result.content }];
       turn.content = result.content;
+      if (turn.files?.length) turn.files = markFinal(turn.files, result.content);
       if (result.stopReason !== "done") turn.stopReason = result.stopReason;
       if (result.question) turn.question = result.question;
       turn.usage = usage;

@@ -527,6 +527,8 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.55; }
 /* ---------- Files Syph made ---------- */
 .files { display: flex; flex-direction: column; gap: 8px; margin: 0 0 14px; }
 .file-card { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; align-items: center; border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 10px 12px; cursor: pointer; transition: border-color .15s, background .15s; }
+.files-more { align-self: flex-start; border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; cursor: pointer; }
+.files-more:hover { background: var(--surface-2); }
 .file-card:hover { border-color: var(--surface-3); background: var(--surface-2); }
 .file-card .file-ic { grid-row: span 2; align-self: start; }
 .file-card .file-path { grid-column: 2 / -1; margin-top: 0; }
@@ -594,6 +596,7 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.55; }
 
 /* ---------- Interface changes Syph made ---------- */
 .pill.ext { border: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent); color: var(--text); }
+.pill.ext.live { color: var(--accent); border-style: solid; font-variant-numeric: tabular-nums; }
 .pill.ext.static { pointer-events: none; }
 .ui-proposal { border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); background: var(--surface); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
 .ui-proposal.accepted { border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }

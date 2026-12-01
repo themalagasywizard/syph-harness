@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import { test } from "node:test";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Harness } from "../src/harness.ts";
+import { Harness, markFinal } from "../src/harness.ts";
 import { canAccess, preview } from "../src/files/index.ts";
 import { checkUi, listUi, resetUi } from "../src/ui-ext.ts";
 import * as store from "../src/store.ts";
@@ -200,4 +201,27 @@ test("the reflector can't touch the interface, and accepting re-checks it", asyn
   assert.equal(existsSync(home.path("ui", "a.json")), false);
   assert.ok(readFileSync(new URL("../src/evolve/engine.ts", import.meta.url), "utf8").includes('startsWith("ui/")'));
   await h.close();
+});
+
+test("only a run's results are marked final: named in the answer, the only file, else the newest per folder", () => {
+  const dir = mkdtempSync(join(tmpdir(), "syph-final-"));
+  mkdirSync(join(dir, "out"));
+  const make = (rel: string, at: number) => {
+    const path = join(dir, rel);
+    writeFileSync(path, "x");
+    utimesSync(path, at, at);
+    return { path, name: basename(path), action: "created" as const, size: 1, rel };
+  };
+  const report = make("report.docx", 1000);
+  const draft = make("draft.docx", 2000);
+  const chart = make("out/chart.png", 1500);
+  const gone = { ...make("gone.md", 900), path: join(dir, "missing.md") };
+
+  const named = markFinal([report, draft, chart, gone], "Your report is in `report.docx`, with the chart in out/chart.png.");
+  assert.deepEqual(named.map((f) => [f.name, f.final]), [["report.docx", true], ["chart.png", true], ["draft.docx", false]], "named files first; missing ones dropped");
+
+  const unnamed = markFinal([report, draft, chart], "Done.");
+  assert.deepEqual(unnamed.filter((f) => f.final).map((f) => f.name).sort(), ["chart.png", "draft.docx"], "newest in each folder");
+
+  assert.equal(markFinal([report], "Done.")[0].final, true, "a lone file is the result");
 });

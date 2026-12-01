@@ -82,43 +82,101 @@ enum FileKind {
     }
 }
 
-/// Cards for the files an answer created or changed. Tap one to preview it.
+/// The files an answer made, kept out of the way of the text: only its results are shown
+/// (the files the answer names, or the newest in each folder; see `markFinal` in the core).
+/// Everything else the run wrote sits behind one quiet "more files" chip.
 struct FileCards: View {
     var files: [FileRef]
-    @State private var preview: FileRef?
+    /// The run is still going: results aren't known yet, so it's just a count.
+    var streaming = false
+    var onOpen: (FileRef) -> Void
+    @State private var showAll = false
+
+    private var results: [FileRef] {
+        if streaming { return [] }
+        if files.contains(where: { $0.final != nil }) { return files.filter { $0.final == true } }
+        // Answers from before results were marked: one or two files are shown, more fold away.
+        return files.count <= 2 ? files : []
+    }
+
+    private var others: [FileRef] {
+        let shown = Set(results.map(\.path))
+        return files.filter { !shown.contains($0.path) }
+    }
+
+    private var moreLabel: String {
+        let n = others.count
+        let noun = n == 1 ? "file" : "files"
+        if streaming { return "\(n) \(noun) so far" }
+        return results.isEmpty ? "\(n) \(noun)" : "\(n) more \(noun)"
+    }
 
     var body: some View {
-        VStack(spacing: 8) {
-            ForEach(files) { f in
-                Button { Haptic.tap(); preview = f } label: { FileRow(file: f) }
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(results) { f in
+                Button { Haptic.tap(); onOpen(f) } label: { FileRow(file: f) }
                     .buttonStyle(.pressable)
             }
+            if !others.isEmpty {
+                Button {
+                    Haptic.tap()
+                    withAnimation(.snappy(duration: 0.25)) { showAll.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc.on.doc").font(.caption)
+                        Text(moreLabel).font(.footnote.weight(.medium)).monospacedDigit()
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                            .rotationEffect(.degrees(showAll ? 180 : 0))
+                    }
+                    .foregroundStyle(Palette.muted)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 32)
+                    .background(Palette.surface2.opacity(0.6), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Palette.stroke))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(showAll ? "Hide" : "Show") \(moreLabel)")
+                if showAll {
+                    VStack(spacing: 6) {
+                        ForEach(others) { f in
+                            Button { Haptic.tap(); onOpen(f) } label: { FileRow(file: f, compact: true) }
+                                .buttonStyle(.pressable)
+                        }
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
         }
-        .sheet(item: $preview) { f in FilePreviewSheet(file: f) }
     }
 }
 
 struct FileRow: View {
     var file: FileRef
+    /// The quieter row used for the files behind "more files".
+    var compact = false
     var body: some View {
         let (icon, color) = FileKind.icon(file.name)
-        HStack(spacing: 12) {
-            IconTile(system: icon, color: color, size: 38)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(file.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
-                Text([file.action == "modified" ? "Changed" : "Created", FileKind.size(file.size), file.rel].compactMap { $0 }.joined(separator: " · "))
+        HStack(spacing: compact ? 10 : 12) {
+            IconTile(system: icon, color: color, size: compact ? 28 : 34)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(file.name).font((compact ? Font.footnote : .subheadline).weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
+                Text([file.action == "modified" ? "Changed" : "Created", FileKind.size(file.size), compact ? nil : file.rel].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
             }
             Spacer(minLength: 6)
             if file.exists == false {
                 Tag(text: "Gone", color: Palette.faint)
             } else {
-                Image(systemName: "eye").font(.subheadline).foregroundStyle(Palette.muted)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint)
             }
         }
-        .padding(10)
-        .background(Palette.surface2.opacity(0.75), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.stroke))
+        .padding(.horizontal, compact ? 8 : 10)
+        .padding(.vertical, compact ? 6 : 8)
+        .background(Palette.surface2.opacity(compact ? 0.45 : 0.75), in: RoundedRectangle(cornerRadius: compact ? 12 : 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: compact ? 12 : 16, style: .continuous).strokeBorder(Palette.stroke))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens a preview")
     }
 }
 
@@ -292,59 +350,62 @@ final class RepoActions {
     }
 }
 
-/// The chip above the chat bar: which repo this chat is working on, with pull / push.
-struct RepoChip: View {
+/// The small GitHub button in the chat bar: which repo this chat works on, with pull / push in its menu.
+/// A dot shows uncommitted changes (amber) or commits to push (blue). Results show above the chat bar.
+struct RepoButton: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
     var vm: ChatViewModel
+    var actions: RepoActions
     var onLink: () -> Void
-    @State private var actions = RepoActions()
 
     var body: some View {
         if let r = vm.activeRepo {
-            VStack(alignment: .leading, spacing: 6) {
-                Menu {
-                    if vm.repos.count > 1 {
-                        Section("Working on") {
-                            ForEach(vm.repos) { x in
-                                Button { vm.setActiveRepo(x) } label: { Label(x.name, systemImage: x.path == r.path ? "checkmark" : "shippingbox") }
-                            }
-                        }
-                    }
-                    Section {
-                        Button { actions.run("Pull", { try await app.backend.pullRepo(r.path) }, then: vm.loadRepos) } label: { Label("Pull latest", systemImage: "arrow.down.circle") }
-                        Button { actions.run("Push", { try await app.backend.pushRepo(r.path) }, then: vm.loadRepos) } label: {
-                            Label((r.ahead ?? 0) > 0 ? "Push \(r.ahead!) commit\(r.ahead == 1 ? "" : "s")" : "Push", systemImage: "arrow.up.circle")
-                        }
-                    }
-                    Section {
-                        if let u = URL(string: r.url) { Button { openURL(u) } label: { Label("Open on GitHub", systemImage: "safari") } }
-                        Button { UIPasteboard.general.string = r.path; Haptic.success() } label: { Label("Copy folder path", systemImage: "folder") }
-                        Button(action: onLink) { Label("Link another repo", systemImage: "plus") }
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        if actions.busy != nil { ProgressView().controlSize(.mini) }
-                        else { Image(systemName: "shippingbox.fill").font(.caption).foregroundStyle(Palette.accent) }
-                        Text(r.name).font(.footnote.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
-                        RepoBadges(repo: r)
-                        Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.faint)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .glassCapsule()
+            Menu {
+                Section {
+                    Text([r.name, r.branch].compactMap { $0 }.joined(separator: " · "))
                 }
-                .simultaneousGesture(TapGesture().onEnded { Haptic.tap() })
-                if let m = actions.message {
-                    Text(m).font(.caption).foregroundStyle(actions.failed ? Palette.err : Palette.muted).lineLimit(2)
-                        .padding(.horizontal, 6)
-                        .transition(.opacity)
+                if vm.repos.count > 1 {
+                    Section("Working on") {
+                        ForEach(vm.repos) { x in
+                            Button { vm.setActiveRepo(x) } label: { Label(x.name, systemImage: x.path == r.path ? "checkmark" : "shippingbox") }
+                        }
+                    }
+                }
+                Section {
+                    Button { actions.run("Pull", { try await app.backend.pullRepo(r.path) }, then: vm.loadRepos) } label: {
+                        Label((r.behind ?? 0) > 0 ? "Pull \(r.behind!) new commit\(r.behind == 1 ? "" : "s")" : "Pull latest", systemImage: "arrow.down.circle")
+                    }
+                    Button { actions.run("Push", { try await app.backend.pushRepo(r.path) }, then: vm.loadRepos) } label: {
+                        Label((r.ahead ?? 0) > 0 ? "Push \(r.ahead!) commit\(r.ahead == 1 ? "" : "s")" : "Push", systemImage: "arrow.up.circle")
+                    }
+                }
+                Section {
+                    if let u = URL(string: r.url) { Button { openURL(u) } label: { Label("Open on GitHub", systemImage: "safari") } }
+                    Button { UIPasteboard.general.string = r.path; Haptic.success() } label: { Label("Copy folder path", systemImage: "folder") }
+                    Button(action: onLink) { Label("Link another repo", systemImage: "plus") }
+                }
+            } label: {
+                ZStack {
+                    if actions.busy != nil { ProgressView().controlSize(.small) }
+                    else { Image("GitHubMark").renderingMode(.template).resizable().scaledToFit().frame(width: 17, height: 17) }
+                }
+                .foregroundStyle(Palette.text)
+                .frame(width: 38, height: 38)
+                .background(Palette.surface3.opacity(0.8), in: Circle())
+                .overlay(alignment: .topTrailing) {
+                    if !r.exists { dot(Palette.err) }
+                    else if (r.dirty ?? 0) > 0 { dot(Palette.warn) }
+                    else if (r.ahead ?? 0) > 0 { dot(Palette.accent) }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .animation(.smooth, value: actions.message)
+            .accessibilityLabel("GitHub: \(r.name)")
+            .simultaneousGesture(TapGesture().onEnded { Haptic.tap() })
         }
+    }
+
+    private func dot(_ c: Color) -> some View {
+        Circle().fill(c).frame(width: 9, height: 9).overlay(Circle().strokeBorder(Palette.bg, lineWidth: 1.5)).offset(x: 1, y: -1)
     }
 }
 

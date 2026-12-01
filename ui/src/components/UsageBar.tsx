@@ -11,7 +11,7 @@ export interface UsageMeter {
   resetsAt?: number;
 }
 
-export type UsageProviderId = "minimax" | "openrouter" | "gemini";
+export type UsageProviderId = "minimax" | "openrouter" | "gemini" | "chatgpt";
 
 export interface ProviderUsage {
   provider: UsageProviderId;
@@ -22,7 +22,7 @@ export interface ProviderUsage {
 
 /** "minimax:MiniMax-M3.1-Flash" or "gemini:gemini-2.5-pro" → provider with a usage meter + model name. */
 export function usageProvider(model?: string): { provider: UsageProviderId; model: string } | null {
-  const m = /^(minimax|openrouter|gemini):(.+)$/.exec(model ?? "");
+  const m = /^(minimax|openrouter|gemini|chatgpt):(.+)$/.exec(model ?? "");
   return m ? { provider: m[1] as UsageProviderId, model: m[2] } : null;
 }
 
@@ -93,7 +93,7 @@ export function UsageBar({ model, bump }: { model?: string; bump?: number }) {
   if (!p || !usage?.meters.length) return null;
   const top = tightest(usage.meters);
   const f = frac(top);
-  const name = p.provider === "minimax" ? "MiniMax plan" : p.provider === "gemini" ? "Google Gemini" : "OpenRouter";
+  const name = p.provider === "minimax" ? "MiniMax plan" : p.provider === "gemini" ? "Google Gemini" : p.provider === "chatgpt" ? "ChatGPT plan" : "OpenRouter";
   return (
     <div className="usage-bar" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} onClick={() => setOpen((o) => !o)}>
       <button className={`usage-chip ${level(f)}`} aria-label={`${name}: ${Math.round(f * 100)}% of ${top.label.toLowerCase()} used`}>
@@ -117,13 +117,13 @@ export function UsageCard({ provider, bump = 0 }: { provider: UsageProviderId; b
   return (
     <div className="usage-card">
       <div className="uc-head">
-        <span className="hint">{provider === "minimax" ? "Plan usage" : provider === "gemini" ? "Monthly free credit" : "Balance"}</span>
+        <span className="hint">{provider === "minimax" || provider === "chatgpt" ? "Plan usage" : provider === "gemini" ? "Monthly free credit" : "Balance"}</span>
         <button className="icon-btn sm" title="Refresh" onClick={refresh}><RefreshCw size={14} /></button>
       </div>
       {usage.meters.length ? (
         usage.meters.map((m) => <Meter key={m.label} m={m} />)
       ) : (
-        <div className="hint">{usage.error ?? "Nothing to show."}</div>
+        <div className="hint">{usage.error ?? (provider === "chatgpt" ? "Shown after your first reply from a ChatGPT model." : "Nothing to show.")}</div>
       )}
       {provider === "minimax" && (
         <a className="hint" href="https://platform.minimax.io/console/usage" target="_blank" rel="noreferrer">See usage on MiniMax</a>
