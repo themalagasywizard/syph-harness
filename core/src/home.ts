@@ -9,6 +9,15 @@ import type { SyphConfig } from "./types.ts";
 
 export const DEFAULTS_DIR = process.env.SYPH_DEFAULTS_DIR ?? resolve(dirname(fileURLToPath(import.meta.url)), "../defaults");
 
+/**
+ * Defaults added after the first release, by home version. A home made before one of these gets
+ * it copied in once (unless something already sits at that path); deleting it afterwards sticks.
+ */
+const ADDED_DEFAULTS: Record<number, string[]> = {
+  2: ["skills/research-report-pdf", "skills/research-report-kit"],
+};
+const HOME_VERSION = Math.max(1, ...Object.keys(ADDED_DEFAULTS).map(Number));
+
 /** Paths (relative to home, forward slashes) the agent may propose changes to. */
 const EVOLVABLE = [/^prompts\/system\.md$/, /^prompts\/variants\/[\w.-]+\.md$/, /^skills\/[\w-]+\/[\w./-]+$/, /^memory\/[\w.-]+\.md$/, /^profiles\/[\w.-]+\.json$/, /^extensions\/[\w-]+\.ts$/, /^projects\/[\w-]+\/instructions\.md$/, /^ui\/[\w-]+\.json$/];
 
@@ -73,10 +82,14 @@ export class Home {
   init() {
     ensureDir(this.root);
     // Defaults are copied once. Later runs never resurrect files the user (or Syph) deleted.
-    if (!existsSync(this.path(".syph-version"))) {
-      cpSync(DEFAULTS_DIR, this.root, { recursive: true, force: false, errorOnExist: false });
-      writeText(this.path(".syph-version"), "1\n");
-    }
+    const versionFile = this.path(".syph-version");
+    const version = existsSync(versionFile) ? Number.parseInt(readText(versionFile) ?? "", 10) || 1 : 0;
+    if (!version) cpSync(DEFAULTS_DIR, this.root, { recursive: true, force: false, errorOnExist: false });
+    else
+      for (const [v, paths] of Object.entries(ADDED_DEFAULTS))
+        if (Number(v) > version)
+          for (const p of paths) if (!existsSync(this.path(p)) && existsSync(join(DEFAULTS_DIR, p))) cpSync(join(DEFAULTS_DIR, p), this.path(p), { recursive: true });
+    if (version < HOME_VERSION) writeText(versionFile, `${HOME_VERSION}\n`);
     for (const d of ["traces", "proposals", "history", "chats", "projects", "workspace", "examples", "evals/cases", "evals/results", "extensions", "profiles"]) ensureDir(this.path(d));
     if (!existsSync(this.path(".env"))) writeText(this.path(".env"), "# OPENROUTER_API_KEY=sk-or-...\n# MINIMAX_API_KEY=...\n# GEMINI_API_KEY=AIza...\n");
     return this;

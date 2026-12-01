@@ -1,0 +1,68 @@
+<h2 class="plain" id="toc">Contents</h2>
+{{toc}}
+
+<h2 class="plain" id="about">About this report</h2>
+<p class="section-lead">One sentence on what the report looks at and the single practical question it answers for the reader, for example: what should our product build next to lead its market?</p>
+
+<h5>How to read it</h5>
+<table class="compact guide">
+<thead><tr><th style="width:24%">Part</th><th style="width:48%">The question it answers</th><th>Read it if</th></tr></thead>
+<tbody>
+<tr><td><strong>Executive summary</strong></td><td>What changed, where our product stands, and the six moves that matter most.</td><td>You have ten minutes.</td></tr>
+<tr><td><strong>1. The landscape</strong></td><td>What the category is, why it matters now, and how money, standards, capability and risk shape it.</td><td>You want the big picture.</td></tr>
+<tr><td><strong>2. Deep dives</strong></td><td>How each major player works, what stands out, where it falls short, and what we should take from it.</td><td>You need detail on one product.</td></tr>
+<tr><td><strong>3. Ratings</strong></td><td>How the market rates each player, how we rate its engineering, and what the gap says.</td><td>You want the scorecard.</td></tr>
+<tr><td><strong>4. Outlook</strong></td><td>The debates, open problems and forecasts for the next two years.</td><td>You are setting strategy.</td></tr>
+<tr><td><strong>5. Our product</strong></td><td>Strengths and gaps against the field, prioritised recommendations and a 90-day plan.</td><td>You are building it.</td></tr>
+<tr><td><strong>Appendix</strong></td><td>Method and caveats, code references, glossary and all sources.</td><td>You want to check a claim.</td></tr>
+</tbody></table>
+
+<div class="two about">
+<div>
+<h5>Scope and date</h5>
+<p>Say when the research was done, from which kinds of public sources, and how our own product was assessed (code at a pinned commit, open pull requests, screenshots). Say that every factual claim carries a numbered source and that figures marked "self-reported" or "estimate" were not independently audited.{{c:vendor-docs}}</p>
+<h5>Names that needed interpreting</h5>
+<p>For every ambiguous name in the brief, say which product or project you took it to mean and why, so the reader can catch a wrong reading on page two rather than page forty.</p>
+</div>
+<div>
+<h5>What we mean by the key term</h5>
+<p>Define the category in one or two plain sentences and point to the glossary for the rest.</p>
+<h5>Disclosure</h5>
+<p>Say who researched and wrote the report and any stake the author has in what is rated, for example: this report was researched and written by an AI model, and products from that model's maker are among those rated.</p>
+</div>
+</div>
+
+<h2 class="plain" id="exec">Executive summary</h2>
+<p class="section-lead">The thesis in two or three sentences: how the question has changed, what the evidence now says, and what that means for us.</p>
+
+<div class="tiles">
+  <div class="tile"><div class="tl">Label for the number</div><div class="tv">up to +21 pts</div><div class="td">What it measures and why it matters, with the source{{c:bench}}</div></div>
+  <div class="tile"><div class="tl">Leader on the main benchmark</div><div class="tv">71.2%</div><div class="td">Who, on which version, at what cost{{c:bench}}</div></div>
+  <div class="tile"><div class="tl">Cost per task, near-equal quality</div><div class="tv">$5.59 vs $11.42</div><div class="td">Two products compared on one index{{c:bench}}</div></div>
+  <div class="tile"><div class="tl">Weekly users, July 2026</div><div class="tv">~9M</div><div class="td">Growth context in one line{{c:press-usage}}</div></div>
+  <div class="tile"><div class="tl">Stars on the fastest-growing repository</div><div class="tv">~390K</div><div class="td">Attention, not use: say so{{c:press-usage}}</div></div>
+  <div class="tile"><div class="tl">Users who trust output for important decisions</div><div class="tv">6.6%</div><div class="td">The adoption constraint{{c:survey}}</div></div>
+</div>
+
+<h5>Ten findings</h5>
+<div class="findings">
+  <div class="finding"><div class="fn">01</div><div class="fh">Each finding's headline is a full-sentence claim, not a topic.</div><p>Two or three sentences of evidence with numbers, dates and citations.{{c:bench,essay}} End with what it implies.</p></div>
+  <div class="finding"><div class="fn">02</div><div class="fh">The second finding states another conclusion the evidence supports.</div><p>Prefer same-version, same-model comparisons; label vendor numbers "self-reported".{{c:vendor-blog}}</p></div>
+  <div class="finding"><div class="fn">03</div><div class="fh">Findings are ordered by how much they should change the reader's plans.</div><p>Keep each one to about sixty words so the page holds all ten.{{c:survey}}</p></div>
+  <div class="finding"><div class="fn">04</div><div class="fh">Write ten; cut to fewer only if one is filler.</div><p>Every finding should be traceable to a section of the report.{{c:essay}}</p></div>
+</div>
+
+<div class="verdict">
+<span class="ct">Where our product stands</span>
+<p>Name the strengths the leaders are only now converging on, in <strong>bold</strong>, then the basics it trails on, also in <strong>bold</strong>.</p>
+<p class="sans">Our technical score today is {{val:ours_today}}/100; if the P0 and P1 roadmap lands, we project about {{val:ours_target}}. The positioning we recommend: <strong>one sentence a customer would repeat.</strong></p>
+</div>
+
+<h5>The six moves that matter most</h5>
+<table class="compact">
+<thead><tr><th>Priority</th><th>Move</th><th>Why now</th></tr></thead>
+<tbody>
+<tr><td class="p"><span class="pill p0">P0</span></td><td><strong>A move in bold</strong>, with its scope in a few words.</td><td>What it costs us today, in concrete terms, and what changes when it is fixed.</td></tr>
+<tr><td class="p"><span class="pill p0">P0</span></td><td><strong>A second P0 move.</strong></td><td>One or two sentences.</td></tr>
+<tr><td class="p"><span class="pill p1">P1</span></td><td><strong>A P1 move</strong> that builds the lead.</td><td>Why it is a differentiator.</td></tr>
+</tbody></table>

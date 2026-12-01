@@ -1,0 +1,30 @@
+{
+  "title": "Example Research Report",
+  "cover_title": ["The Thesis", "Goes Here"],
+  "kicker": "Research report · 1 December 2026",
+  "subtitle": "The field in one line: what it covers, and a build plan for our product.",
+  "note": "One sentence that names everything covered: the players profiled, how the market rates them, where the field goes next, and how many prioritised moves for our product.",
+  "cover_center": "core",
+  "cover_layers": [
+    ["Layer one", "three · short · descriptors"],
+    ["Layer two", "three · short · descriptors"],
+    ["Layer three", "three · short · descriptors"],
+    ["Layer four", "three · short · descriptors"],
+    ["Layer five", "three · short · descriptors"]
+  ],
+  "cover_meta": [
+    ["Prepared for", "The team"],
+    ["Scope", "12 products rated<br>17 recommendations<br>{{n_sources}} sources cited"],
+    ["Baseline", "our product at commit abc1234<br>open pull requests #1 to #9"]
+  ],
+  "footer": "Example Research Report · Team research report · 1 December 2026",
+  "pdf": {
+    "title": "Example Research Report: the field in late 2026",
+    "subject": "Landscape, ratings, outlook and a build plan",
+    "author": "Research report prepared for the team",
+    "keywords": "research, landscape, ratings, recommendations"
+  },
+  "parts": ["00-front.html", "01-landscape.html", "02-deep-dives.html", "03-ratings.html", "04-outlook.html", "05-product.html", "06-appendix.html"],
+  "cards_under": "s5-6",
+  "output": "../report.pdf"
+}
