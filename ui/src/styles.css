@@ -154,6 +154,18 @@ code, pre { font-family: var(--mono); font-size: 12.5px; }
 .set-body .list { background: var(--bg); }
 .set-body .card { background: var(--bg); padding: 16px; }
 .set-body .row { padding: 11px 16px; }
+/* Let the text column shrink so a long explainer wraps instead of pushing the control off the row. */
+.set-body .row > * { min-width: 0; }
+/* Sections and lists in Settings must not clip a model menu that opens below the last row
+   (Reflector, Judge, Escalate to). Round the edges that overflow: hidden used to clip instead. */
+.set-sec, .set-body .list { overflow: visible; }
+.set-head { border-radius: 11px; }
+.set-sec.open .set-head { border-radius: 11px 11px 0 0; }
+.set-body .list > .row:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+.set-body .list > .row:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.set-body .list > .row:only-child { border-radius: var(--radius); }
+.set-body .model-menu .menu { z-index: 30; }
+.set-body .row .sub { white-space: normal; overflow-wrap: anywhere; }
 .set-note { margin: 0 4px; }
 .section-label.set-sub { padding: 4px 4px 0; }
 .row.flash, .card.flash { animation: setflash 1.6s ease; }
