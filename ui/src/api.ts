@@ -326,6 +326,11 @@ export interface Proposal {
   status: "pending" | "accepted" | "rejected" | "failed" | "rolled_back";
   createdAt: string;
   decidedAt?: string;
+  decisionNote?: string;
+  canApply?: boolean;
+  stale?: boolean;
+  conflictsWith?: string[];
+  warnings?: string[];
 }
 
 export interface SkillInfo {

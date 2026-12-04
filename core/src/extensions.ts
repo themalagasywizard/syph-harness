@@ -64,9 +64,38 @@ export async function loadExtensionSource(home: Home, name: string, source: stri
     if (!t?.name || !t.description || !t.schema || typeof t.run !== "function") throw new Error(`Tool in ${name} is missing name, description, schema or run.`);
     if (!/^[a-z][a-z0-9_]{1,63}$/.test(t.name)) throw new Error(`Tool name "${t.name}" must be snake_case.`);
     if (!["auto", "ask", "deny"].includes(t.permission)) t.permission = "ask";
+    // Verify the Zod schema converts cleanly to JSON Schema before any chat tries to send it.
+    z.toJSONSchema(t.schema, { io: "input" });
   }
   for (const s of strategies) if (!s?.name || typeof s.run !== "function") throw new Error(`Strategy in ${name} is missing name or run.`);
   return { name, tools, strategies, test: out.test };
+}
+
+/** Strip JS/TS comments so commented-out keywords cannot satisfy or spoof static checks. */
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, " ");
+}
+
+/** Static safety check for proposed extension code: blocks process/env/secret access and out-of-workspace fs bypasses. */
+export function checkExtensionSafety(source: string): string | null {
+  const clean = stripComments(source);
+  if (/\bimport\s*\(\s*(?!['"][^'"]+['"]\s*\))/.test(clean)) {
+    return "Extensions may only import static module specifiers (computed dynamic imports are not allowed).";
+  }
+  if (/\b(child_process|worker_threads|node:vm|vm|node:net|node:tls|node:dgram|node:https?|node:http2|node:dns|node:inspector)\b/.test(clean)) {
+    return "Extensions may not spawn processes, VM contexts, or raw network sockets.";
+  }
+  if (/\b(eval|Function)\s*\(/.test(clean)) return "Extensions may not use dynamic code evaluation.";
+  if (/\bprocess\.(env|cwd|chdir|kill|exit|binding|dlopen|mainModule)\b|\bos\.homedir\b|\.syph[\\/]|secrets[\\/]|connectors\.json|devices\.json|(?:^|['"`\\/])\.env(?:['"`]|$)/i.test(clean)) {
+    return "Extensions may not access environment variables, host directories, .env, or Syph secret stores.";
+  }
+  if (/\b(node:fs|fs\/promises|['"]fs['"])/.test(clean)) {
+    const codeNoStrings = clean.replace(/(["'`])(?:\\.|(?!\1)[^\\\r\n])*\1/g, '""');
+    if (/isAbsolute\s*\([^)]*\)\s*\?\s*args\./.test(clean) || !/\bctx\.workspace\b/.test(codeNoStrings)) {
+      return "Extensions that read or write files must resolve paths strictly inside ctx.workspace (never accept arbitrary absolute host paths).";
+    }
+  }
+  return null;
 }
 
 export async function loadExtensions(home: Home): Promise<{ extensions: LoadedExtension[]; reports: ExtensionReport[] }> {
@@ -93,8 +122,10 @@ export async function loadExtensions(home: Home): Promise<{ extensions: LoadedEx
   return { extensions, reports };
 }
 
-/** Compile, load and run an extension's own test. Used by the gate before any eval runs. */
+/** Compile, load and run an extension's own test (plus static safety checks). Used before saving or gating proposals. */
 export async function testExtension(home: Home, name: string, source: string): Promise<string | null> {
+  const safetyErr = checkExtensionSafety(source);
+  if (safetyErr) return safetyErr;
   try {
     const ext = await loadExtensionSource(home, name, source);
     await ext.test?.();
