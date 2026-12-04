@@ -40,6 +40,7 @@ export function resolveModel(ref: string, home: Home): ResolvedModel {
  * context sizes, so they are kept here; the list also stands in when /models can't be reached.
  */
 export const MINIMAX_MODELS = [
+  { id: "MiniMax-M4", label: "MiniMax M4", contextWindow: 1_000_000 },
   { id: "MiniMax-M3.1-Flash", label: "MiniMax M3.1 Flash", contextWindow: 1_000_000 },
   { id: "MiniMax-M3", label: "MiniMax M3", contextWindow: 1_000_000 },
 ];
@@ -87,28 +88,51 @@ export const knownContextWindow = (home: Home, ref: string): number | undefined 
 /** Profile for a model: the stored file if any, otherwise sensible defaults by provider. */
 export function getProfile(home: Home, ref: string): ModelProfile {
   const stored = readJson<Partial<ModelProfile> | null>(home.path(fileFor(ref)), null);
-  const base = readJson<Partial<ModelProfile>>(home.path("profiles/default.json"), {});
-  const local = /^(ollama|lmstudio):/.test(ref);
-  const isGemini = /^gemini:/.test(ref);
+  const { contextWindow: baseWin, contextWindowSet: baseWinSet, ...base } = readJson<Partial<ModelProfile>>(home.path("profiles/default.json"), {});
+  const local = /^(ollama|lmstudio):/i.test(ref);
+  const isMiniMax = /^minimax:/i.test(ref);
+  const isGemini = /^gemini:/i.test(ref);
+  const isChatGpt = /^chatgpt:/i.test(ref);
   const gModel = isGemini ? ref.slice("gemini:".length) : "";
   const gPrice = isGemini ? geminiPricing(gModel) : undefined;
+  const providerWindow = local
+    ? 8192
+    : isMiniMax
+      ? 1_000_000
+      : isGemini
+        ? 1_048_576
+        : isChatGpt
+          ? /gpt-6\.2-sol/i.test(ref)
+            ? 500_000
+            : 272_000
+          : 128_000;
   const guess: ModelProfile = {
     id: ref,
-    contextWindow: local ? 8192 : isGemini ? 1_048_576 : /^chatgpt:/.test(ref) ? 272_000 : 128000,
+    contextWindow: baseWinSet && baseWin ? baseWin : providerWindow,
     nativeTools: true,
     strategy: local ? "verify" : "direct",
     fewShot: local ? 2 : 0,
     temperature: 0.3,
     ...(isGemini ? { vision: true, ...gPrice } : {}),
-    ...(/^chatgpt:/.test(ref) ? { vision: true } : {}),
+    ...(isChatGpt ? { vision: true } : {}),
   };
   const p = { ...guess, ...base, ...stored, id: ref } as ModelProfile;
   // The model's full window wins over a default or a stale saved number, unless the user chose a limit.
+  const modelId = ref.includes(":") ? ref.slice(ref.indexOf(":") + 1).toLowerCase() : ref.toLowerCase();
+  const slugWindow =
+    modelId.length >= 6 && !modelId.includes("/")
+      ? Object.entries(readWindows(home)).find(([k]) => {
+          const tail = k.slice(k.indexOf(":") + 1).toLowerCase();
+          return tail === modelId || tail.endsWith(`/${modelId}`);
+        })?.[1]
+      : undefined;
   const known =
     knownContextWindow(home, ref) ??
-    MINIMAX_MODELS.find((m) => `minimax:${m.id}` === ref)?.contextWindow ??
-    GEMINI_MODELS.find((m) => `gemini:${m.id}` === ref)?.contextWindow ??
-    CHATGPT_MODELS.find((m) => `chatgpt:${m.id}` === ref)?.contextWindow;
+    MINIMAX_MODELS.find((m) => `minimax:${m.id}`.toLowerCase() === ref.toLowerCase())?.contextWindow ??
+    GEMINI_MODELS.find((m) => `gemini:${m.id}`.toLowerCase() === ref.toLowerCase())?.contextWindow ??
+    CHATGPT_MODELS.find((m) => `chatgpt:${m.id}`.toLowerCase() === ref.toLowerCase())?.contextWindow ??
+    slugWindow ??
+    (isMiniMax || isGemini || isChatGpt ? providerWindow : undefined);
   if (known && !p.contextWindowSet) p.contextWindow = known;
   if (isGemini && gPrice) {
     if (p.costPerMTokIn === undefined) p.costPerMTokIn = gPrice.costPerMTokIn;
@@ -201,7 +225,7 @@ export async function listModels(home: Home): Promise<ModelInfo[]> {
           // Known models first, with their windows; then anything else the account lists.
           const listed = new Set<string>((json.data ?? []).map((m: any) => m.id));
           for (const m of MINIMAX_MODELS) out.push({ ref: `minimax:${m.id}`, label: m.label, provider: p.name, contextWindow: m.contextWindow, tools: true });
-          for (const id of listed) if (!MINIMAX_MODELS.some((m) => m.id === id)) out.push({ ref: `minimax:${id}`, label: id, provider: p.name });
+          for (const id of listed) if (!MINIMAX_MODELS.some((m) => m.id === id)) out.push({ ref: `minimax:${id}`, label: id, provider: p.name, contextWindow: 1_000_000, tools: true });
           return;
         }
         if (gemini) {

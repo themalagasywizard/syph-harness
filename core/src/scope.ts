@@ -24,6 +24,7 @@ export function scopeViolation(c: Contract | undefined, rel: string): string | n
   const path = rel.replace(/\\/g, "/").replace(/^\.\//, "");
   const hit = c.never.find((g) => globToRegExp(g).test(path));
   if (hit) return `Error: ${path} is off limits for this task (contract: never touch ${hit}). Change the contract with set_contract if the user agrees.`;
+  if (path === ".syph-tmp" || path.startsWith(".syph-tmp/")) return null;
   if (c.scope.length && !c.scope.some((g) => globToRegExp(g).test(path))) return `Error: ${path} is outside this task's scope (${c.scope.join(", ")}). Stay in scope, or change the contract with set_contract if the user agrees.`;
   return null;
 }

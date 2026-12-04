@@ -249,5 +249,84 @@ test("a run's breakdown shows where its tokens went", async () => {
   assert.match(formatRunBreakdown(b), /50% cached.*average 12K, peak 14K/s);
 });
 
+test("legacy default.json 32k window never shrinks MiniMax-M4 or provider windows, and tool ergonomics avoid wasted retries", async () => {
+  const home = tempHome();
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { getProfile } = await import("../src/providers/models.ts");
+  const { scopeViolation } = await import("../src/scope.ts");
+  const { noteProgressTool } = await import("../src/longtask.ts");
+  const { verify } = await import("../src/strategies/index.ts");
+  const { z } = await import("zod");
+  const { defineTool } = await import("../src/tools/types.ts");
+
+  // Simulate an existing ~/.syph home that still has the old 32k profiles/default.json on disk.
+  home.write("profiles/default.json", JSON.stringify({ id: "default", contextWindow: 32000, nativeTools: true, strategy: "direct", fewShot: 0, temperature: 0.3 }));
+  assert.equal(getProfile(home, "minimax:MiniMax-M4").contextWindow, 1_000_000);
+  assert.equal(workingBudget(home, "minimax:MiniMax-M4"), 128_000);
+  assert.equal(getProfile(home, "chatgpt:gpt-6.2-sol").contextWindow, 500_000);
+  assert.equal(getProfile(home, "chatgpt:gpt-6.1-sol").contextWindow, 272_000);
+  assert.equal(getProfile(home, "openrouter:some/new-model").contextWindow, 128_000);
+
+  // search_files skips .next/.netlify build artifacts and auto-falls back to regex on pipe patterns.
+  mkdirSync(home.path("workspace", ".next"), { recursive: true });
+  mkdirSync(home.path("workspace", "src"), { recursive: true });
+  writeFileSync(home.path("workspace", ".next", "bundle.js"), "catalogueStoreName = 1;\n");
+  writeFileSync(home.path("workspace", "src", "runtime.ts"), "export function isProductionCatalogue() { return true; }\n");
+  const reg = new ToolRegistry(builtinTools);
+  const searchRes = await reg.execute("search_files", JSON.stringify({ pattern: "catalogueStoreName|isProductionCatalogue", path: "." }), ctxFor(home));
+  assert.equal(searchRes.ok, true);
+  assert.match(searchRes.result, /src\/runtime\.ts:1:/);
+  assert.doesNotMatch(searchRes.result, /\.next/);
+
+  // Coerce numeric/boolean string primitives passed via use_tool / tool calls.
+  let seenLimit: unknown;
+  let seenFlag: unknown;
+  const listDeploys = defineTool({
+    name: "netlify_list_deploys",
+    description: "List deploys",
+    permission: "auto",
+    schema: z.object({ limit: z.number().int(), prodOnly: z.boolean().optional() }),
+    run: ({ limit, prodOnly }) => {
+      seenLimit = limit;
+      seenFlag = prodOnly;
+      return "ok";
+    },
+  });
+  const reg2: ToolRegistry = new ToolRegistry([...builtinTools, useToolTool((ctx) => reg2.hidden(ctx), (n, a, ctx) => reg2.execute(n, a, ctx)), listDeploys], {}, ["netlify_list_deploys"]);
+  const callRes = await reg2.execute("use_tool", JSON.stringify({ name: "netlify_list_deploys", arguments: { limit: "5", prodOnly: "true" } }), { ...ctxFor(home), loadedTools: new Set() });
+  assert.equal(callRes.ok, true, callRes.result);
+  assert.equal(seenLimit, 5);
+  assert.equal(seenFlag, true);
+
+  // note_progress clips >300 char notes instead of throwing a Zod error, and .syph-tmp is allowed in scoped tasks.
+  let savedNote = "";
+  const reg3 = new ToolRegistry([noteProgressTool]);
+  const noteRes = await reg3.execute("note_progress", JSON.stringify({ dead_end: "x".repeat(450) }), {
+    ...ctxFor(home),
+    hooks: { progress: (e) => ((savedNote = e.deadEnd ?? ""), "Saved to progress.") },
+  });
+  assert.equal(noteRes.ok, true, noteRes.result);
+  assert.equal(savedNote.length, 400);
+
+  const contract = { goal: "fix", scope: ["src/**"], never: [".env"], doneWhen: [], updatedAt: "" };
+  assert.equal(scopeViolation(contract, ".syph-tmp/probe.mjs"), null);
+  assert.match(scopeViolation(contract, "other/file.ts")!, /outside this task's scope/);
+
+  // verify strategy skips blind post-run critique when a run already executed >10 tool calls.
+  let stepCount = 0;
+  let critiqued = false;
+  mock("heavy", (req) => {
+    if (req.messages[0]?.content?.includes("check an assistant's answer")) {
+      critiqued = true;
+      return reply('{"ok": false, "issues": ["false alarm"], "confidence": 0.9}');
+    }
+    stepCount++;
+    return stepCount <= 11 ? reply("", [call("list_files", { path: ".", depth: stepCount % 5 })]) : reply("Completed 11 tool calls.");
+  });
+  const vRes = await verify.run({ home, model: "mock:heavy", request: "do 11 steps", messages: [{ role: "user", content: "do 11 steps" }], tools: reg, ctx: ctxFor(home) });
+  assert.equal(vRes.content, "Completed 11 tool calls.");
+  assert.equal(critiqued, false);
+});
+
 // Type-only use, so the import of ChatMessage stays meaningful for readers of the helpers above.
 export type _M = ChatMessage;

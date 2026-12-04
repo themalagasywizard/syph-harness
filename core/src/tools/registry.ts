@@ -70,7 +70,11 @@ export class ToolRegistry {
     } catch (e) {
       return { ok: false, result: `Error: arguments are not valid JSON (${(e as Error).message}). Send a JSON object matching the tool's parameters.`, args: rawArgs };
     }
-    const parsed = tool.schema.safeParse(parsedJson);
+    let parsed = tool.schema.safeParse(parsedJson);
+    if (!parsed.success && parsedJson && typeof parsedJson === "object" && !Array.isArray(parsedJson)) {
+      const coerced = coercePrimitiveStrings(parsedJson as Record<string, unknown>, parsed.error.issues);
+      if (coerced) parsed = tool.schema.safeParse(coerced);
+    }
     if (!parsed.success) {
       return { ok: false, result: `Error: invalid arguments for ${name}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")}`, args: parsedJson };
     }
@@ -94,6 +98,32 @@ export class ToolRegistry {
       return { ok: false, result: `Error: ${(e as Error).message}`, args };
     }
   }
+}
+
+/** Coerce numeric/boolean string fields (e.g. `"limit": "5"` passed via `use_tool`) when Zod specifically expected number/boolean. */
+function coercePrimitiveStrings(obj: Record<string, unknown>, issues: { path: PropertyKey[]; message: string }[]): Record<string, unknown> | null {
+  const clone: Record<string, unknown> = structuredClone(obj);
+  let changed = false;
+  for (const iss of issues) {
+    if (!iss.path.length) continue;
+    let cur: any = clone;
+    for (let i = 0; i < iss.path.length - 1; i++) {
+      cur = cur?.[iss.path[i] as any];
+      if (!cur || typeof cur !== "object") break;
+    }
+    const key = iss.path.at(-1) as string | number;
+    const val = cur?.[key];
+    if (typeof val !== "string") continue;
+    const trimmed = val.trim();
+    if (/expected number/i.test(iss.message) && /^-?\d+(\.\d+)?$/.test(trimmed)) {
+      cur[key] = Number(trimmed);
+      changed = true;
+    } else if (/expected boolean/i.test(iss.message) && (trimmed === "true" || trimmed === "false")) {
+      cur[key] = trimmed === "true";
+      changed = true;
+    }
+  }
+  return changed ? clone : null;
 }
 
 /** A tool as the model is shown it: name, description and JSON-schema parameters. */

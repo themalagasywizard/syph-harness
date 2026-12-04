@@ -188,7 +188,9 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
     const used = historyTokens(messages) + overhead;
     const nearFull = used > window * 0.8;
     if (used > budget && (step - lastCompactStep >= 5 || nearFull)) {
-      const target = budget * COMPACT_TARGET;
+      const fixedPrefix = historyTokens(messages.slice(0, start));
+      const convRoom = Math.max(1500, budget - fixedPrefix - overhead);
+      const target = Math.max(budget * COMPACT_TARGET, fixedPrefix + convRoom * COMPACT_TARGET);
       const before = messages.length;
       messages = compactImages(stripReasoning(messages.slice(0, -8)).concat(messages.slice(-8)));
       messages = shrinkToolResults(messages, 4, 800);
