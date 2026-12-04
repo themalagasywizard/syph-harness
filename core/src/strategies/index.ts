@@ -56,6 +56,8 @@ export const verify: Strategy = {
   description: "Run, self-check against the request, and revise once if the check finds problems. Helps smaller models follow instructions.",
   run: async (input) => {
     const first = await runAgent(input);
+    // Skip blind 6k-char critique on unfinished runs or deep multi-step tool runs whose full evidence exceeds the snippet log.
+    if (first.stopReason !== "done" || first.toolsCalled.length > 10) return first;
     const { c, usage } = await critique(input, first.content, toolLog(first));
     addUsage(first.usage, usage);
     if (c.ok || !c.issues.length) return first;

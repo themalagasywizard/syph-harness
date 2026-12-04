@@ -109,12 +109,13 @@ export const noteProgressTool = defineTool({
   name: "note_progress",
   description:
     "Save progress outside the conversation so it survives trimming and later sessions: a decision you made (naming, approach), a dead end you tried and reverted, something blocked on the user, or a piece of work that is done. One short line each.",
-  schema: z.object({ decision: z.string().max(300).optional(), dead_end: z.string().max(300).optional(), blocked: z.string().max(300).optional(), done: z.string().max(300).optional() }),
+  schema: z.object({ decision: z.string().max(1500).optional(), dead_end: z.string().max(1500).optional(), blocked: z.string().max(1500).optional(), done: z.string().max(1500).optional() }),
   permission: "auto",
   run: ({ decision, dead_end, blocked, done }, ctx) => {
     if (!ctx.hooks.progress) return "Progress notes are not available here.";
     if (!decision && !dead_end && !blocked && !done) return "Error: give at least one of decision, dead_end, blocked or done.";
-    return ctx.hooks.progress({ decision, deadEnd: dead_end, blocked, done });
+    const clipNote = (s?: string) => (s && s.length > 400 ? `${s.slice(0, 397)}...` : s);
+    return ctx.hooks.progress({ decision: clipNote(decision), deadEnd: clipNote(dead_end), blocked: clipNote(blocked), done: clipNote(done) });
   },
 });
 

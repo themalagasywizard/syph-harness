@@ -45,7 +45,7 @@ export function resolvePath(ctx: Pick<ToolContext, "workspace" | "folders">, p: 
 
 const inWorkspace = (ctx: ToolContext, p: string, mode: "read" | "write" = "read") => resolvePath(ctx, p, mode);
 
-const SKIP = new Set(["node_modules", ".git", "dist", ".venv", "__pycache__"]);
+const SKIP = new Set(["node_modules", ".git", "dist", ".next", ".netlify", ".turbo", ".nuxt", ".svelte-kit", ".parcel-cache", "coverage", ".venv", "__pycache__", ".cache"]);
 
 function walk(dir: string, base: string, out: string[], depth: number, max: number) {
   if (depth < 0 || out.length >= max) return;
@@ -151,23 +151,40 @@ export const searchFiles = defineTool({
     const base = inWorkspace(ctx, path);
     const files: string[] = [];
     walk(base, base, files, 8, 3000);
-    const re = regex ? new RegExp(pattern, "i") : null;
-    const hits: string[] = [];
-    for (const f of files) {
-      if (f.endsWith("/")) continue;
-      let text: string;
-      try {
-        text = readFileSync(join(base, f), "utf8");
-      } catch {
-        continue;
+    const scan = (useRegex: boolean) => {
+      let re: RegExp | null = null;
+      if (useRegex) re = new RegExp(pattern, "i");
+      const found: string[] = [];
+      for (const f of files) {
+        if (f.endsWith("/")) continue;
+        let text: string;
+        try {
+          text = readFileSync(join(base, f), "utf8");
+        } catch {
+          continue;
+        }
+        if (text.includes("\u0000")) continue;
+        text.split("\n").forEach((line, i) => {
+          if (found.length < 200 && (re ? re.test(line) : line.toLowerCase().includes(pattern.toLowerCase()))) {
+            found.push(`${f}:${i + 1}: ${line.trim().slice(0, 200)}`);
+          }
+        });
       }
-      if (text.includes("\u0000")) continue;
-      text.split("\n").forEach((line, i) => {
-        if (hits.length < 200 && (re ? re.test(line) : line.toLowerCase().includes(pattern.toLowerCase()))) hits.push(`${f}:${i + 1}: ${line.trim().slice(0, 200)}`);
-      });
+      return found;
+    };
+    let hits = scan(regex);
+    let autoRegex = false;
+    if (!hits.length && !regex && (pattern.includes("|") || /\\[bdsSwW]|^\^|\$$/.test(pattern))) {
+      try {
+        hits = scan(true);
+        if (hits.length) autoRegex = true;
+      } catch {
+        /* invalid regex; keep empty literal result */
+      }
     }
     if (!hits.length) return `No matches for "${pattern}" in ${files.filter((f) => !f.endsWith("/")).length} files under ${path}.`;
-    return hits.length >= 200 ? `${hits.join("\n")}\n[stopped at 200 matches: narrow the pattern or the path]` : hits.join("\n");
+    const prefix = autoRegex ? "[matched as regex]\n" : "";
+    return hits.length >= 200 ? `${prefix}${hits.join("\n")}\n[stopped at 200 matches: narrow the pattern or the path]` : `${prefix}${hits.join("\n")}`;
   },
 });
 
