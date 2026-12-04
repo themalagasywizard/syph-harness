@@ -10,7 +10,7 @@ import { connectorAgentTools, connectorPrompt } from "./connectors/agent-tools.t
 import { buildSystemPrompt, compactHistory, elideToolResult, stripReasoning, workingBudget } from "./context.ts";
 import { caseFromRun, evalHistory, listCases, runSuite, suiteCases } from "./evals/index.ts";
 import { evolveOnce, gate } from "./evolve/engine.ts";
-import { acceptProposal, commitUserChange, createProposal, getProposal, listProposals, rejectProposal, rollbackProposal, save, type ProposalInput } from "./evolve/proposals.ts";
+import { acceptProposal, cleanupProposals, commitUserChange, createProposal, deleteProposal, getProposal, listProposals, proposalHealth, rejectProposal, rollbackProposal, save, type ProposalInput } from "./evolve/proposals.ts";
 import { addExample } from "./examples.ts";
 import { exportDatasets } from "./export.ts";
 import { loadExtensions, type ExtensionReport } from "./extensions.ts";
@@ -1253,7 +1253,12 @@ export class Harness {
     });
   }
 
-  async decide(pid: string, decision: "accept" | "reject" | "rollback", note?: string) {
+  async decide(pid: string, decision: "accept" | "reject" | "rollback" | "delete", note?: string) {
+    if (decision === "delete") {
+      const res = deleteProposal(this.home, pid);
+      this.broadcast({ type: "proposal", id: pid });
+      return res;
+    }
     if (decision === "accept") {
       const pending = getProposal(this.home, pid);
       // Interface changes are checked again right before they go live: the app may have changed since.
@@ -1268,6 +1273,12 @@ export class Harness {
     this.broadcast({ type: "proposal", id: pid });
     if (p.kind === "ui") this.broadcast({ type: "ui" });
     return p;
+  }
+
+  cleanupProposals(mode: "stale" | "unmeasured" | "all_pending" = "stale") {
+    const res = cleanupProposals(this.home, mode);
+    if (res.deleted.length) this.broadcast({ type: "proposal", id: res.deleted[0] });
+    return res;
   }
 
   uiChanged() {
@@ -1344,7 +1355,11 @@ export class Harness {
 
   // ---------- Read models for the UI ----------
 
-  proposals = () => listProposals(this.home);
+  proposals = () => {
+    const all = listProposals(this.home);
+    const pending = all.filter((p) => p.status === "pending");
+    return all.map((p) => (p.status === "pending" ? { ...p, ...proposalHealth(this.home, p, pending) } : p));
+  };
   evalHistory = () => evalHistory(this.home);
   runs = () => listRuns(this.home);
   models = () => listModels(this.home);

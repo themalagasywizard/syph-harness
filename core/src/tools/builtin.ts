@@ -125,9 +125,19 @@ export const editFile = defineTool({
     checkScope(ctx, abs);
     const src = readFileSync(abs, "utf8");
     const count = src.split(old_text).length - 1;
-    if (count === 0) return "Error: old_text not found. Read the file and copy the snippet exactly.";
+    if (count === 1) {
+      writeFileSync(abs, src.replace(old_text, () => new_text));
+      return `Edited ${path}`;
+    }
     if (count > 1) return `Error: old_text matches ${count} times. Include more surrounding text.`;
-    writeFileSync(abs, src.replace(old_text, () => new_text));
+    // Fallback for CRLF/LF mismatch on Windows while preserving the file's original line endings.
+    const normSrc = src.replace(/\r\n/g, "\n");
+    const normOld = old_text.replace(/\r\n/g, "\n");
+    const normCount = normSrc.split(normOld).length - 1;
+    if (normCount === 0) return "Error: old_text not found. Read the file and copy the snippet exactly.";
+    if (normCount > 1) return `Error: old_text matches ${normCount} times. Include more surrounding text.`;
+    const updated = normSrc.replace(normOld, () => new_text.replace(/\r\n/g, "\n"));
+    writeFileSync(abs, src.includes("\r\n") ? updated.replace(/\n/g, "\r\n") : updated);
     return `Edited ${path}`;
   },
 });
@@ -342,8 +352,12 @@ export const proposeSkill = defineTool({
     if (missing.length) return `No skill named ${missing.map((m) => `"${m}"`).join(", ")}. Call list_skills to see the exact names.`;
     const files = [{ path, content: skillFile(existing?.name ?? name, description, body) }, ...gone.flatMap((r) => skillFiles(ctx.home, findSkill(ctx.home, r, { includeInactive: true })!.dir).map((p) => ({ path: p, content: null })))];
     const title = gone.length ? `Merge ${gone.join(", ")} into skill ${name}` : `${existing ? "Update" : "Add"} skill ${name}`;
-    const p = ctx.propose({ kind: "skill", title, reason, files, source: "agent" });
-    return `Proposed ${gone.length ? "merging into" : "skill"} "${name}" (${p.id}). It waits for the user's approval in Evolve.`;
+    try {
+      const p = ctx.propose({ kind: "skill", title, reason, files, source: "agent" });
+      return `Proposed ${gone.length ? "merging into" : "skill"} "${name}" (${p.id}). It waits for the user's approval in Evolve.`;
+    } catch (e) {
+      return `${(e as Error).message}`;
+    }
   },
 });
 
@@ -388,23 +402,34 @@ export const proposeSkillChanges = defineTool({
     } catch (e) {
       return `${(e as Error).message} Call list_skills to see the exact names and states.`;
     }
-    const p = ctx.propose(input);
-    return `Proposed "${p.title}" (${p.id}). Nothing changes until the user accepts it in Evolve.`;
+    try {
+      const p = ctx.propose(input);
+      return `Proposed "${p.title}" (${p.id}). Nothing changes until the user accepts it in Evolve.`;
+    } catch (e) {
+      return `${(e as Error).message}`;
+    }
   },
 });
 
 export const proposeMemory = defineTool({
   name: "propose_memory",
-  description: "Propose saving a lasting fact or preference about the user (or the current project). The user approves it before it is saved.",
-  schema: z.object({ fact: z.string().describe("One short line, e.g. 'Prefers metric units.'"), scope: z.enum(["user", "project"]).default("user") }),
+  description: "Propose saving a lasting, reusable fact or preference about the user or current project (never one-off task data or single-item trivia). The user approves it before it is saved.",
+  schema: z.object({ fact: z.string().describe("One short reusable line, e.g. 'Prefers metric units.'"), scope: z.enum(["user", "project"]).default("user") }),
   permission: "auto",
   run: ({ fact, scope }, ctx) => {
     const path = scope === "project" && ctx.projectId ? `memory/project-${ctx.projectId}.md` : "memory/user.md";
     const before = ctx.home.read(path) ?? (scope === "project" ? "# Project memory\n\n" : "# About the user\n\n");
     const line = `- ${fact.trim().replace(/^-\s*/, "")}`;
     if (before.includes(line)) return "Already in memory.";
-    const p = ctx.propose({ kind: "memory", title: `Remember: ${fact.slice(0, 60)}`, reason: "Learned in conversation.", files: [{ path, content: before.replace(/\s*$/, "\n") + line + "\n" }], source: "agent" });
-    return `Proposed memory update (${p.id}). The user will approve it in Evolve; meanwhile, apply the preference in this conversation.`;
+    if (listProposals(ctx.home).some((p) => p.status === "pending" && p.changes.some((c) => c.path === path && (c.after ?? "").includes(line)))) {
+      return "Already queued for approval in Evolve.";
+    }
+    try {
+      const p = ctx.propose({ kind: "memory", title: `Remember: ${fact.slice(0, 60)}`, reason: "Learned in conversation.", files: [{ path, content: before.replace(/\s*$/, "\n") + line + "\n" }], source: "agent" });
+      return `Proposed memory update (${p.id}). The user will approve it in Evolve; meanwhile, apply the preference in this conversation.`;
+    } catch (e) {
+      return `${(e as Error).message}`;
+    }
   },
 });
 

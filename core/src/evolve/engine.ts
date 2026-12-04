@@ -12,7 +12,7 @@ import { getProfile, profilePath } from "../providers/models.ts";
 import { listSkills } from "../skills.ts";
 import type { GateResult, Proposal, ProposalKind } from "../types.ts";
 import { extractJson, mean, stdErr } from "../util.ts";
-import { acceptProposal, applyChanges, createProposal, kindForPath, listProposals, save } from "./proposals.ts";
+import { acceptProposal, applyChanges, createProposal, feedbackForReflector, kindForPath, save } from "./proposals.ts";
 
 export type Log = (msg: string) => void;
 
@@ -21,13 +21,19 @@ export type Log = (msg: string) => void;
  * Kept in code (not only in prompts/reflector.md, which is copied once) so every home gets it.
  */
 export const HARNESS_LENS = `Before you write a change, sort the failure with three questions:
-1. Could it see it? Did the information it needed exist in its context or files? If not: give it a map (a pointer in the system prompt or a skill to where the rule lives), not the whole rule.
-2. Could it do it? Did it have the right tool, and use it? If it guessed instead of calling a tool, or picked the wrong one: a skill with the exact steps, or a profile change.
-3. Could it tell? Was there anything that would have shown it was wrong? If not: switch the profile's strategy to "verify" (a self-check) or set a "critic" model, or add a skill step that checks the result with a tool (run it, read it back).
-Prefer the change that turns a sentence into a mechanism (a step that checks, a pointer, a profile setting) over adding another "always do X" line. Say which question failed in your diagnosis.`;
+1. Could it see it? Did the information it needed exist in its context or files? (Remember: Syph ALREADY injects # Project, # Memory, # Skills with every active skill's name + description, and # Connectors below prompts/system.md automatically — never list skills or copy memories into prompts/system.md.)
+2. Could it do it? Did it have the right tool, and use it? If it guessed instead of calling a tool, or picked the wrong one: a concise skill with the exact steps, or a profile change.
+3. Could it tell? Was there anything that would have shown it was wrong? If not: switch the profile's strategy to "verify" (a self-check) or set a "critic" model, or add one concrete verification step that checks the result with a tool (run it, read it back).
+Prefer the change that turns a sentence into a mechanism (a step that checks, a profile setting) over adding another "always do X" paragraph or bureaucratic ledger ceremony. Say which question failed in your diagnosis.`;
 
-/** Keeps skills from piling up: fix the skill that failed instead of adding a contradicting copy. */
-export const SKILL_RULES = `Skills: if an existing skill covers the same job, rewrite THAT file at its existing path (same name) instead of adding a new skill beside it. Two skills that disagree are worse than none. If your new or rewritten skill makes another one redundant, delete the old one in the same change by listing its path with "content": null. A skill with "active: false" in its frontmatter is switched off; leave it alone unless you mean to turn it back on.`;
+/** Keeps skills from piling up or getting wiped out by single-task rewrites. */
+export const SKILL_RULES = `Skills: if an existing skill covers the exact same job, rewrite THAT file at its existing path (same name) instead of adding a new skill beside it — while preserving all existing domain knowledge, endpoints, and rules that were not at fault. Never hijack general-purpose skills (like plan-and-verify or frontend-design) with single-task or domain-specific rules. Two skills that disagree are worse than none. If your new or rewritten skill makes another one redundant, delete the old one in the same change by listing its path with "content": null. A skill with "active: false" in its frontmatter is switched off; leave it alone unless you mean to turn it back on.`;
+
+/** Strict anti-bloat and quality bar so non-technical users only ever see changes worth accepting. */
+export const QUALITY_BAR = `Quality bar (strict):
+- Every line added to prompts/system.md or a skill costs tokens and attention on future runs. Never propose filler, generic "be careful / build an acceptance matrix / write a scratch word-counter" bloat, or single-request overfitting.
+- Extensions (extensions/*.ts) run on every chat: propose one ONLY for a genuinely reusable, deterministic capability that built-in tools (read_file, edit_file, shell, web_fetch) cannot cleanly do. Extensions must stay strictly inside ctx.workspace and never read .env, secrets, or arbitrary host paths.
+- Learn from the user's accepted vs rejected history: accepted changes define the bar for concise, high-leverage improvements.`;
 
 const PASS = 0.8;
 
@@ -44,7 +50,7 @@ export async function gate(home: Home, proposal: Proposal, model: string, opts: 
     for (const c of proposal.changes.filter((c) => c.path.startsWith("extensions/") && c.after)) {
       const err = await testExtension(shadow, c.path.replace(/^extensions\/|\.ts$/g, ""), c.after!);
       if (err) {
-        notes.push(`Extension failed to load or test: ${err}`);
+        notes.push(`Extension failed safety or test check: ${err}`);
         return { model, baseline: 0, candidate: 0, delta: 0, stdErr: 0, targetedBaseline: 0, targetedCandidate: 0, regressions: [], heldOutBaseline: 0, heldOutCandidate: 0, passed: false, notes };
       }
     }
@@ -78,6 +84,13 @@ export async function gate(home: Home, proposal: Proposal, model: string, opts: 
       passed: false,
       notes,
     };
+
+    const addedChars = proposal.changes.reduce((sum, c) => sum + ((c.after?.length ?? 0) - (c.before?.length ?? 0)), 0);
+    const baseTokens = baseline.reduce((sum, r) => sum + (r.promptTokens ?? 0), 0);
+    const candTokens = candidate.reduce((sum, r) => sum + (r.promptTokens ?? 0), 0);
+    const bloatFailed = addedChars > 2200 && result.delta < 0.05;
+    const tokenSpikeFailed = baseTokens > 2000 && candTokens > baseTokens * 1.35 && result.delta < 0.1;
+
     const targetedOk = !targeted.length || result.targetedCandidate > result.targetedBaseline;
     const overallOk = result.delta > 0;
     const heldOk = !held.length || result.heldOutCandidate >= result.heldOutBaseline - Math.max(0.05, stdErr(held.map((p) => p.c - p.b)));
@@ -85,7 +98,9 @@ export async function gate(home: Home, proposal: Proposal, model: string, opts: 
     if (!overallOk) notes.push(`Overall score did not rise (${(result.delta * 100).toFixed(1)} pts).`);
     if (regressions.length) notes.push(`Regressed: ${regressions.join(", ")}.`);
     if (!heldOk) notes.push("Held-out cases got worse, which suggests overfitting.");
-    result.passed = targetedOk && overallOk && !regressions.length && heldOk;
+    if (bloatFailed) notes.push(`Adds +${addedChars} chars of bloat for less than a 5 pt gain.`);
+    if (tokenSpikeFailed) notes.push(`Increases prompt token spend by ${Math.round(((candTokens - baseTokens) / baseTokens) * 100)}% without a strong quality gain.`);
+    result.passed = targetedOk && overallOk && !regressions.length && heldOk && !bloatFailed && !tokenSpikeFailed;
     return result;
   } finally {
     rmSync(shadowDir, { recursive: true, force: true });
@@ -127,7 +142,7 @@ export async function evolveOnce(home: Home, model: string, log: Log = () => {})
 
   const cases = new Map(listCases(home).map((c) => [c.id, c]));
   const failures = failing.slice(0, 6).map((r) => ({ id: r.id, input: cases.get(r.id)?.input, checks: cases.get(r.id)?.checks.map((c) => (c.type === "judge" ? { type: "judge", rubric: c.rubric } : c)), score: r.score, problems: r.notes, answer: r.answers[0]?.slice(0, 1500) }));
-  const past = listProposals(home).filter((p) => p.source === "reflector" && p.status !== "pending").slice(0, 10).map((p) => `- [${p.status}] ${p.title}${p.gate ? ` (delta ${(p.gate.delta * 100).toFixed(1)} pts${p.gate.notes.length ? "; " + p.gate.notes.join(" ") : ""})` : ""}${p.decisionNote ? ` — user: ${p.decisionNote}` : ""}`);
+  const feedback = feedbackForReflector(home);
 
   const attemptsNotes: string[] = [];
   for (let attempt = 1; attempt <= cfg.evolve.maxAttempts; attempt++) {
@@ -135,17 +150,17 @@ export async function evolveOnce(home: Home, model: string, log: Log = () => {})
     const res = await complete(home, {
       model: cfg.defaults.reflectorModel,
       category: "evolve",
-      temperature: 0.4,
+      temperature: 0.3,
       jsonMode: true,
       messages: [
-        { role: "system", content: `${home.read("prompts/reflector.md") ?? ""}\n\n${HARNESS_LENS}\n\n${SKILL_RULES}` },
+        { role: "system", content: `${home.read("prompts/reflector.md") ?? ""}\n\n${HARNESS_LENS}\n\n${SKILL_RULES}\n\n${QUALITY_BAR}` },
         {
           role: "user",
           content: [
             `Target model being improved: ${model}`,
-            `# Editable files\n${editableSnapshot(home, model).map((f) => `<file path="${f.path}">\n${f.content}\n</file>`).join("\n")}`,
+            `# Editable files (note: # Skills, # Memory, # Project and # Connectors are injected below prompts/system.md automatically)\n${editableSnapshot(home, model).map((f) => `<file path="${f.path}">\n${f.content}\n</file>`).join("\n")}`,
             `# Failing eval cases\n${JSON.stringify(failures, null, 2)}`,
-            past.length ? `# Earlier proposals (do not repeat failed ideas)\n${past.join("\n")}` : "",
+            feedback,
             attemptsNotes.length ? `# Your earlier attempts this cycle failed the gate\n${attemptsNotes.join("\n")}` : "",
           ].filter(Boolean).join("\n\n"),
         },

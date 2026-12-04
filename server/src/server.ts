@@ -484,10 +484,14 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
 
   // ----- Evolve -----
   route("GET", "/api/proposals", () => h.proposals());
+  route("POST", "/api/proposals/cleanup", (_q, _s, _p, body) => {
+    const mode = ["stale", "unmeasured", "all_pending"].includes(body?.mode) ? body.mode : "stale";
+    return h.cleanupProposals(mode);
+  });
   route("GET", "/api/proposals/:id", (_q, _s, p) => getProposal(home, p.id));
   route("POST", "/api/proposals/:id/:decision", async (_q, _s, p, body) => {
     if (p.decision === "gate") return h.gateProposal(p.id, body?.model);
-    if (!["accept", "reject", "rollback"].includes(p.decision)) throw httpError(400, "Unknown decision");
+    if (!["accept", "reject", "rollback", "delete"].includes(p.decision)) throw httpError(400, "Unknown decision");
     return h.decide(p.id, p.decision as any, body?.note);
   });
   route("GET", "/api/evals", () => ({ cases: listCases(home).map((c) => ({ ...c, heldOut: isHeldOut(home, c.id) })), history: h.evalHistory() }));
