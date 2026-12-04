@@ -45,7 +45,29 @@ export function effortLevels(ref?: string): Effort[] {
  * Model menu. It opens on the selected model and the ones picked recently, with every other model
  * behind "More models" (searchable). With `effort`, it also has an effort selector for the chosen model.
  */
-export function ModelPicker({ value, onChange, align = "right", compact = true, up = true, effort = false }: { value?: string; onChange: (ref: string) => void; align?: "left" | "right"; compact?: boolean; up?: boolean; effort?: boolean }) {
+export function ModelPicker({
+  value,
+  onChange,
+  align = "right",
+  compact = true,
+  up = true,
+  effort = false,
+  effortValue,
+  onEffortChange,
+  emptyLabel = "Choose a model",
+  allowClear = false,
+}: {
+  value?: string;
+  onChange: (ref: string) => void;
+  align?: "left" | "right";
+  compact?: boolean;
+  up?: boolean;
+  effort?: boolean;
+  effortValue?: Effort;
+  onEffortChange?: (e: Effort) => void;
+  emptyLabel?: string;
+  allowClear?: boolean;
+}) {
   const { state, refresh } = useApp();
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
@@ -91,9 +113,10 @@ export function ModelPicker({ value, onChange, align = "right", compact = true, 
   }, [models, q]);
 
   const levels = effort ? effortLevels(value) : [];
-  const current: Effort = state?.config.defaults.effort ?? "auto";
+  const current: Effort = effortValue ?? state?.config.defaults.effort ?? "auto";
   const shown = levels.includes(current) ? current : levels.length && current !== "auto" ? levels.at(-1)! : "auto";
   const setEffort = async (e: Effort) => {
+    if (onEffortChange) return onEffortChange(e);
     if (!state) return;
     await api.put("/settings", { defaults: { ...state.config.defaults, effort: e } });
     refresh();
@@ -109,7 +132,7 @@ export function ModelPicker({ value, onChange, align = "right", compact = true, 
   return (
     <div className="model-menu" ref={ref}>
       <button className={compact ? "pill" : "input select-like"} onClick={() => setOpen((o) => !o)} type="button">
-        <span className="ellipsis">{modelLabel(value) || "Choose a model"}</span>
+        <span className="ellipsis">{modelLabel(value) || emptyLabel}</span>
         {levels.length > 0 && shown !== "auto" && <span className="effort-tag">{EFFORT_LABEL[shown]}</span>}
         <ChevronDown size={14} />
       </button>
@@ -117,6 +140,12 @@ export function ModelPicker({ value, onChange, align = "right", compact = true, 
         <div className="menu" style={{ [align]: 0, ...(up ? { bottom: 40 } : { top: 44, bottom: "auto" }) }}>
           {!more ? (
             <>
+              {allowClear && (
+                <button onClick={() => { onChange(""); setOpen(false); }}>
+                  <span className="ellipsis">{emptyLabel}</span>
+                  <span className="id">{!value ? <Check size={14} /> : ""}</span>
+                </button>
+              )}
               <div className="grp">Recent</div>
               {quick.map((r) => row({ ref: r, label: modelLabel(r) }, r, false))}
               <button className="more-models" onClick={() => setMore(true)}>

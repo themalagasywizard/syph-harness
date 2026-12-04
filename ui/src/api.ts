@@ -386,7 +386,7 @@ export interface Profile {
 
 export interface Config {
   providers: { name: string; baseUrl: string; apiKeyEnv?: string }[];
-  defaults: { chatModel: string; taskModel: string; frontendModel?: string; reflectorModel: string; judgeModel: string; effort?: Effort };
+  defaults: { chatModel: string; taskModel: string; frontendModel?: string; helperModel?: string; helperEffort?: Effort; reflectorModel: string; judgeModel: string; effort?: Effort };
   budgets: { dailyUsd: { chat: number; tasks: number; evolve: number }; geminiMonthlyCreditUsd?: number };
   approval: { autoAccept: { memory: boolean; skill: boolean }; yolo?: boolean; yoloTasks?: boolean; allowCommands?: string[]; taskCommands?: string[]; terminal?: "ask" | "auto" };
   agent?: { shortSteps?: number; maxUsdPerRun?: number; maxMinutes?: number; longSteps?: number; longMinutes?: number; maxUsdPerLongRun?: number; reviewAfterErrors?: number; gitCheckpoints?: boolean; lazyTools?: boolean; maxThreads?: number; coordinatorWakesPerHour?: number; threadBriefs?: boolean };

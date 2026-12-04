@@ -738,12 +738,15 @@ export class Harness {
                 // the helper model when one is set. It costs a fraction of a full agent per step.
                 const tools = this.tools().pick(SUBAGENT_TOOLS);
                 const ctx = this.toolContext(runId, { ...opts, depth: (opts.depth ?? 0) + 1, onPlan: undefined, progressKey: undefined });
-                const helper = this.home.config().defaults.helperModel?.trim();
-                const model = helper || opts.model;
+                const cfgDefaults = this.home.config().defaults;
+                const model = this.resolveHelperModel(opts.model);
+                const effort = cfgDefaults.helperEffort ?? (model !== opts.model ? "auto" : undefined);
                 const ws = ctx.workspace;
                 const res = await runAgent({
                   home: this.home,
                   model,
+                  effort,
+                  helperModel: model,
                   messages: [
                     { role: "system", content: `${SUBAGENT_PROMPT}\n\nYour workspace folder is ${ws}; relative paths are inside it. Today is ${new Date().toDateString()}.` },
                     { role: "user", content: prompt },
@@ -759,6 +762,18 @@ export class Harness {
       loadedTools: new Set(),
     };
     return ctxRef;
+  }
+
+  /** Configured sub-agent / helper model when its provider is ready, otherwise `fallback`. */
+  private resolveHelperModel(fallback: string): string {
+    const helper = this.home.config().defaults.helperModel?.trim();
+    if (!helper) return fallback;
+    try {
+      resolveModel(helper, this.home);
+      return helper;
+    } catch {
+      return fallback;
+    }
   }
 
   // ---------- Provider plan windows (MiniMax): pause before the wall, continue after the reset ----------
@@ -955,12 +970,13 @@ export class Harness {
       const userMessage: ChatMessage = { role: "user", content: [text, att.text].filter(Boolean).join("\n\n"), ...(att.images.length ? { images: att.images } : {}) };
       // Earlier turns' thinking isn't needed again (and was the bulk of a MiniMax chat's history).
       let history: ChatMessage[] = [...stripReasoning(chat.history), ...notes, userMessage];
-      const helper = this.home.config().defaults.helperModel?.trim() || model;
+      const helper = this.resolveHelperModel(model);
+      const compactEffort = this.home.config().defaults.helperEffort ?? (helper !== model ? "low" : undefined);
       history = await compactHistory(
         history,
         profile.contextWindow,
         async (t) => {
-          const r = await complete(this.home, { model: helper, messages: [{ role: "system", content: "Summarise this conversation so it can continue: decisions, facts, open tasks, file paths. Be concise." }, { role: "user", content: t }] });
+          const r = await complete(this.home, { model: helper, effort: compactEffort, messages: [{ role: "system", content: "Summarise this conversation so it can continue: decisions, facts, open tasks, file paths. Be concise." }, { role: "user", content: t }] });
           addUsage(usage, r);
           return r.content;
         },
@@ -1024,7 +1040,8 @@ export class Harness {
         return queued;
       };
       const quota = this.quotaCheck(model);
-      const helperModel = this.home.config().defaults.helperModel?.trim() || undefined;
+      const resolvedHelper = this.resolveHelperModel(model);
+      const helperModel = resolvedHelper !== model ? resolvedHelper : undefined;
       let result = await strategy.run({ home: this.home, model, request: text, messages: [{ role: "system", content: system }, ...history], tools, ctx, category: "chat", signal: opts.signal, emit: relay, inbox, isLong, quota, helperModel });
       addUsage(usage, result.usage);
 

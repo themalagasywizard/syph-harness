@@ -8,7 +8,7 @@ import { BudgetError, complete, type BudgetCategory } from "./providers/llm.ts";
 import { getProfile, resolveModel } from "./providers/models.ts";
 import type { ToolRegistry } from "./tools/registry.ts";
 import type { ToolContext } from "./tools/types.ts";
-import type { AgentEvent, ChatMessage, StopReason, Usage, UserQuestion } from "./types.ts";
+import type { AgentEvent, ChatMessage, Effort, StopReason, Usage, UserQuestion } from "./types.ts";
 
 export interface AgentRun {
   home: Home;
@@ -36,6 +36,8 @@ export interface AgentRun {
   quota?: () => Promise<string | null>;
   /** Model for the summaries written when the context is compacted. Default: the run's model. */
   helperModel?: string;
+  /** Reasoning effort override for this run (e.g. a sub-agent with its own effort setting). */
+  effort?: Effort;
 }
 
 export interface AgentResult {
@@ -201,10 +203,10 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
     }
 
     // Think less on a step that only follows up on a write or a note, when the plan weighs effort.
-    let effort: string | undefined;
+    let effort: string | undefined = run.effort;
     if (a.effortBySteps !== false && !lastStep) {
       const prev = [...messages].reverse().find((m) => m.role === "assistant");
-      const conf = config.defaults.effort;
+      const conf = run.effort ?? config.defaults.effort;
       const weighs = (conf && conf !== "auto" && (EFFORT_RANK[conf] ?? 0) > 1) || ((!conf || conf === "auto") && provider === "minimax");
       const followUp = messages.at(-1)?.role === "tool" && !!prev?.tool_calls?.length && prev.tool_calls.every((c) => MECHANICAL.has(c.function.name));
       const failed = messages.slice(-(prev?.tool_calls?.length ?? 0)).some((m) => m.role === "tool" && /^Error\b/.test(m.content ?? ""));
@@ -392,6 +394,7 @@ async function foldMiddle(run: AgentRun, messages: ChatMessage[], start: number,
   try {
     const r = await complete(run.home, {
       model: run.helperModel || run.model,
+      effort: run.home.config().defaults.helperEffort ?? (run.helperModel ? "low" : undefined),
       category: run.category,
       signal: run.signal,
       messages: [
