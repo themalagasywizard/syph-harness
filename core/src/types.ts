@@ -169,6 +169,8 @@ export interface SyphConfig {
     effort?: Effort;
     /** A cheaper model for mechanical sub-steps: research sub-agents and context summaries. Empty: the chat's model. */
     helperModel?: string;
+    /** Reasoning effort for sub-agents and context summaries when helperModel is used. Default: "auto". */
+    helperEffort?: Effort;
   };
   budgets: {
     dailyUsd: { chat: number; tasks: number; evolve: number };

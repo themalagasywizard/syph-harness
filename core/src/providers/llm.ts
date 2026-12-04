@@ -101,7 +101,11 @@ export async function complete(home: Home, call: LlmCall): Promise<LlmResult> {
     maxTokens: call.maxTokens,
     jsonMode: call.jsonMode,
     provider: resolved.provider,
-    effort: cat === "evolve" ? undefined : call.effort ?? (config.defaults.effort && config.defaults.effort !== "auto" ? config.defaults.effort : undefined),
+    effort: (() => {
+      if (cat === "evolve") return undefined;
+      const eff = call.effort ?? config.defaults.effort;
+      return eff && eff !== "auto" ? eff : undefined;
+    })(),
     cache: resolved.provider === "openrouter" && /^(anthropic|google)\//.test(resolved.model),
     signal: call.signal,
     onToken: native || !call.tools?.length ? call.onToken : textToolStreamFilter(call.onToken),

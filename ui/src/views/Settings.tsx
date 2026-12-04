@@ -15,6 +15,7 @@ import { SETTINGS_SECTIONS } from "../settingsIndex";
 const MINIMAX_DEFAULT = "minimax:MiniMax-M3.1-Flash";
 const GEMINI_DEFAULT = "gemini:gemini-4-neon";
 const CHATGPT_DEFAULT = "chatgpt:gpt-6.2-sol";
+const CHATGPT_LUNA = "chatgpt:gpt-6-luna";
 
 const OPEN_KEY = "syph.settingsOpen";
 function readOpen(): string[] {
@@ -94,7 +95,7 @@ export function SettingsView({ section, item }: { section?: string; item?: strin
 
   const summary: Record<string, string> = {
     providers: `OpenRouter ${cfg.hasOpenRouterKey ? "key set" : "no key"} · MiniMax ${cfg.hasMiniMaxKey ? "key set" : "no key"} · Gemini ${cfg.hasGeminiKey ? "key set" : "no key"} · ChatGPT ${cfg.hasChatGpt ? "signed in" : "not signed in"} · Local`,
-    defaults: `Chat ${shortModel(cfg.defaults.chatModel)} · Frontend ${shortModel(cfg.defaults.frontendModel || cfg.defaults.chatModel)} · Tasks ${shortModel(cfg.defaults.taskModel)}`,
+    defaults: `Chat ${shortModel(cfg.defaults.chatModel)} · Sub-agents ${cfg.defaults.helperModel ? shortModel(cfg.defaults.helperModel) : "same as chat"} · Frontend ${shortModel(cfg.defaults.frontendModel || cfg.defaults.chatModel)} · Tasks ${shortModel(cfg.defaults.taskModel)}`,
     profile: profile ? `${shortModel(profileRef)} · ${profile.strategy} · ${profile.nativeTools ? "native tools" : "text tools"}` : "How Syph runs each model",
     approvals: `YOLO ${onOff(cfg.approval.yolo)} · Terminal ${cfg.approval.terminal === "auto" ? "auto" : "asks"} · YOLO for Tasks ${onOff(cfg.approval.yoloTasks)}`,
     long: `Long tasks: ${agent.longSteps ? `${agent.longSteps} steps` : "no step cap"}, ${agent.maxUsdPerLongRun ? `$${agent.maxUsdPerLongRun}` : "no spend cap"} · Checkpoints ${onOff(agent.gitCheckpoints)}`,
@@ -195,10 +196,19 @@ export function SettingsView({ section, item }: { section?: string; item?: strin
                 <p>GPT-6.2 Astra, GPT-6.2 Sol and the other Codex models with your ChatGPT Plus or Pro plan, no API key. Pick them as <code>chatgpt:gpt-6.2-astra</code>.</p>
                 <ChatGptConnect onChange={refresh} />
                 {cfg.hasChatGpt && <UsageCard provider="chatgpt" />}
-                {cfg.hasChatGpt && (cfg.defaults.chatModel !== CHATGPT_DEFAULT || cfg.defaults.taskModel !== CHATGPT_DEFAULT) && (
-                  <button className="btn ghost sm" style={{ marginTop: 10 }} onClick={() => patch({ defaults: { ...cfg.defaults, chatModel: CHATGPT_DEFAULT, taskModel: CHATGPT_DEFAULT } })}>
-                    Use GPT-6.2 Sol for chats and tasks
-                  </button>
+                {cfg.hasChatGpt && (
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                    {(cfg.defaults.chatModel !== CHATGPT_DEFAULT || cfg.defaults.taskModel !== CHATGPT_DEFAULT) && (
+                      <button className="btn ghost sm" onClick={() => patch({ defaults: { ...cfg.defaults, chatModel: CHATGPT_DEFAULT, taskModel: CHATGPT_DEFAULT } })}>
+                        Use GPT-6.2 Sol for chats and tasks
+                      </button>
+                    )}
+                    {cfg.defaults.helperModel !== CHATGPT_LUNA && (
+                      <button className="btn ghost sm" onClick={() => patch({ defaults: { ...cfg.defaults, helperModel: CHATGPT_LUNA } })}>
+                        Use GPT-6 Luna for sub-agents
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
               <span className={`conn ${cfg.hasChatGpt ? "" : "off"}`}>{cfg.hasChatGpt ? "● Signed in" : "○ Not signed in"}</span>
@@ -224,9 +234,36 @@ export function SettingsView({ section, item }: { section?: string; item?: strin
     ),
     defaults: (
 <div className="list">
+          <div className="row" style={{ gridTemplateColumns: "1fr 280px" }}>
+            <div><div className="name">Chat</div><div className="sub">New chats and project coordinators start with this model (keep fast/cheap, e.g. MiniMax).</div></div>
+            <ModelPicker value={cfg.defaults.chatModel || undefined} onChange={(m) => patch({ defaults: { ...cfg.defaults, chatModel: m } })} compact={false} up={false} />
+          </div>
+          <div className="row" style={{ gridTemplateColumns: "1fr 280px" }}>
+            <div><div className="name">Sub-agents</div><div className="sub">Used when a task calls sub-agents (<code>run_subagent</code>) or summarises long context — e.g. GPT-6 Luna to reduce token spend.</div></div>
+            <ModelPicker
+              value={cfg.defaults.helperModel || undefined}
+              onChange={(m) => patch({ defaults: { ...cfg.defaults, helperModel: m } })}
+              emptyLabel="Same as chat model"
+              allowClear
+              effort
+              effortValue={cfg.defaults.helperEffort ?? "auto"}
+              onEffortChange={(e) => patch({ defaults: { ...cfg.defaults, helperEffort: e } })}
+              compact={false}
+              up={false}
+            />
+          </div>
+          <div className="row" style={{ gridTemplateColumns: "1fr 280px" }}>
+            <div><div className="name">Frontend threads</div><div className="sub">Coordinator automatically routes website, landing page, and UI worker threads here (e.g. Gemini 4 Neon).</div></div>
+            <ModelPicker
+              value={cfg.defaults.frontendModel || undefined}
+              onChange={(m) => patch({ defaults: { ...cfg.defaults, frontendModel: m } })}
+              emptyLabel="Same as coordinator"
+              allowClear
+              compact={false}
+              up={false}
+            />
+          </div>
           {([
-            ["chatModel", "Chat", "New chats and project coordinators start with this model (keep fast/cheap, e.g. MiniMax)."],
-            ["frontendModel", "Frontend threads", "Coordinator automatically routes website, landing page, and UI worker threads here (e.g. Gemini 4 Neon)."],
             ["taskModel", "Tasks", "Scheduled tasks use this unless they pick one."],
             ["reflectorModel", "Reflector", "Proposes improvements. Use your strongest model."],
             ["judgeModel", "Judge", "Scores eval answers. Ideally a different family from the chat model."],

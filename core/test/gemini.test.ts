@@ -222,3 +222,61 @@ test("Coordinator routes frontend threads to Gemini and keeps general work on ch
   assert.equal(finished.turns.at(-1)?.content, "Completed on user-selected model.");
   await h.close();
 });
+
+test("subagent model setting routes run_subagent to Luna (with its own effort) and falls back cleanly when unset", async () => {
+  const home = tempHome();
+  home.saveConfig({
+    defaults: {
+      ...home.config().defaults,
+      chatModel: "mock:gpt-6.1-sol",
+      effort: "xhigh",
+      helperModel: "mock:gpt-6-luna",
+      helperEffort: "low",
+    },
+  });
+
+  const solEfforts: (string | undefined)[] = [];
+  const lunaCalls: { effort?: string; prompt: string }[] = [];
+
+  mock("gpt-6.1-sol", (req) => {
+    const sys = system(req);
+    if (sys.includes("You are a sub-agent")) {
+      return reply("Sub-agent fallback ran on Sol.");
+    }
+    solEfforts.push(req.effort);
+    const hasTool = req.messages.some((m) => m.role === "tool");
+    if (!hasTool) {
+      return reply("", [call("run_subagent", { prompt: "Summarise key findings from docs." })]);
+    }
+    return reply("Main Sol task finished using sub-agent summary.");
+  });
+
+  mock("gpt-6-luna", (req) => {
+    lunaCalls.push({ effort: req.effort, prompt: String(req.messages.at(-1)?.content ?? "") });
+    return reply("Luna sub-agent extracted 3 facts.");
+  });
+
+  const h = await new Harness(home).init({ mcp: false, scheduler: false });
+  const chat = store.createChat(home, { model: "mock:gpt-6.1-sol" });
+  const turn1 = await h.chat(chat.id, "Research the docs with a subagent.");
+  assert.equal(turn1.content, "Main Sol task finished using sub-agent summary.");
+  assert.equal(lunaCalls.length, 1);
+  assert.match(lunaCalls[0].prompt, /Summarise key findings/);
+  assert.equal(lunaCalls[0].effort, "low");
+  assert.equal(solEfforts[0], "xhigh");
+
+  // Clearing helperModel ("") falls back to the chat's own model.
+  home.saveConfig({ defaults: { ...home.config().defaults, helperModel: "" } });
+  const chat2 = store.createChat(home, { model: "mock:gpt-6.1-sol" });
+  const turn2 = await h.chat(chat2.id, "Run another subagent.");
+  assert.equal(lunaCalls.length, 1);
+  assert.match(turn2.toolCalls?.[0]?.result ?? "", /Sub-agent fallback ran on Sol/);
+
+  // Setting helperModel to an unauthenticated provider falls back gracefully instead of crashing.
+  home.saveConfig({ defaults: { ...home.config().defaults, helperModel: "chatgpt:gpt-6-luna" } });
+  const chat3 = store.createChat(home, { model: "mock:gpt-6.1-sol" });
+  const turn3 = await h.chat(chat3.id, "Run subagent without ChatGPT auth.");
+  assert.match(turn3.toolCalls?.[0]?.result ?? "", /Sub-agent fallback ran on Sol/);
+
+  await h.close();
+});
