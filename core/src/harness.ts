@@ -474,6 +474,7 @@ export class Harness {
     this.approvals.delete(approvalId);
     r.emit({ type: "approval_done", id: approvalId, allow: ok, auto });
     r.resolve(ok);
+    this.broadcast({ type: "chats" });
     return true;
   }
 
@@ -523,6 +524,7 @@ export class Harness {
         const aid = id("ap_");
         this.approvals.set(aid, { resolve, emit, chatId, tool, command, writable });
         emit({ type: "approval_request", id: aid, tool, args, reason });
+        this.broadcast({ type: "chats" });
         signal?.addEventListener("abort", () => this.resolveApproval(aid, false));
         setTimeout(() => this.resolveApproval(aid, false), 30 * 60_000).unref?.();
       });

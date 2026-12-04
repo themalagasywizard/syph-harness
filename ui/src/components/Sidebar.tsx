@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { BookOpen, Clock, Dna, FolderClosed, Menu, Pin, PinOff, Plug, Plus, Search, Settings, Smartphone, Trash2 } from "lucide-react";
+import { BookOpen, Clock, Dna, FolderClosed, Loader2, Menu, Pin, PinOff, Plug, Plus, Search, Settings, Smartphone, Trash2 } from "lucide-react";
 import { useApp, type View } from "../App";
 import { api, type ChatSummary } from "../api";
 import { Mark, Wordmark } from "./Logo";
@@ -72,6 +72,12 @@ export function Sidebar({ view, collapsed, toggle }: { view: View; collapsed: bo
   };
   const isProjectOpen = (pid: string) =>
     (view.kind === "projects" && view.projectId === pid) || (view.kind === "chat" && !!view.chatId && view.chatId === coordinatorOf(pid)?.id);
+  const projectActivity = (pid: string) => {
+    const inProj = chats.filter((c) => c.projectId === pid);
+    const working = inProj.filter((c) => c.status === "running" || (c.role === "thread" && !c.resolved && c.threadState === "queued"));
+    const waiting = inProj.filter((c) => c.status === "waiting");
+    return { working, waiting };
+  };
 
   const setPinned = async (id: string, pin: boolean) => {
     await api.patch(`/chats/${id}`, { pinned: pin });
@@ -129,12 +135,28 @@ export function Sidebar({ view, collapsed, toggle }: { view: View; collapsed: bo
       <div className="recent nav">
         <div className="section-label">Pinned</div>
         {projects.length === 0 && pinned.length === 0 && <div className="hint side-empty">Projects and pinned chats show here.</div>}
-        {projects.map((p) => (
-          <div key={p.id} className={`nav-item chat-row ${isProjectOpen(p.id) ? "active" : ""}`} onClick={() => openProjectChat(p.id)} role="button" tabIndex={0} title={p.name}>
-            <FolderClosed size={15} className="row-icon" style={{ color: p.color ?? "var(--faint)" }} />
-            <span className="t">{p.name}</span>
-          </div>
-        ))}
+        {projects.map((p) => {
+          const { working, waiting } = projectActivity(p.id);
+          const tip = working.length
+            ? `${p.name} — working: ${working.map((c) => c.title).join(", ")}${waiting.length ? ` (${waiting.length} waiting for approval)` : ""}`
+            : waiting.length
+              ? `${p.name} — waiting for your approval: ${waiting.map((c) => c.title).join(", ")}`
+              : p.name;
+          return (
+            <div key={p.id} className={`nav-item chat-row proj-row ${isProjectOpen(p.id) ? "active" : ""}`} onClick={() => openProjectChat(p.id)} role="button" tabIndex={0} title={tip}>
+              <FolderClosed size={15} className="row-icon" style={{ color: p.color ?? "var(--faint)" }} />
+              <span className="t">{p.name}</span>
+              {working.length > 0 ? (
+                <span className="proj-activity" aria-label={`Working (${working.length})`}>
+                  <Loader2 size={14} className="spin proj-spin" style={{ color: waiting.length ? "var(--warn)" : p.color ?? "var(--accent)" }} />
+                  {working.length > 1 && <span className="proj-activity-count">{working.length}</span>}
+                </span>
+              ) : (
+                waiting.length > 0 && <span className="live-dot waiting proj-wait-dot" title="Waiting for your approval" />
+              )}
+            </div>
+          );
+        })}
         {pinned.map(chatRow)}
 
         <div className="section-label">Recent</div>

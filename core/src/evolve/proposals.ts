@@ -1,8 +1,8 @@
 // Proposals are the only way Syph changes itself. Each one records the full before/after of every
 // file it touches, so accepting is a write and rolling back is the reverse write.
 import { createTwoFilesPatch } from "diff";
-import { existsSync, readdirSync, rmdirSync, unlinkSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readdirSync, rmSync, rmdirSync, unlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { Home } from "../home.ts";
 import type { FileChange, Proposal, ProposalKind } from "../types.ts";
 import { id, now, readJson, writeJson } from "../util.ts";
@@ -97,12 +97,18 @@ export function applyChanges(home: Home, changes: FileChange[], direction: "forw
 
 /** After deleting a file, remove folders it leaves empty (e.g. a deleted skill's folder), up to the top-level folder. */
 function pruneEmptyDirs(home: Home, path: string) {
-  let dir = dirname(path);
+  let dir = dirname(path).replace(/\\/g, "/");
   while (dir.includes("/")) {
     const abs = home.path(dir);
-    if (!existsSync(abs) || readdirSync(abs).length) return;
+    if (!existsSync(abs)) return;
+    const entries = readdirSync(abs);
+    if (entries.every((e) => e === "__pycache__" || e.endsWith(".pyc"))) {
+      for (const e of entries) rmSync(join(abs, e), { recursive: true, force: true });
+    } else if (entries.length) {
+      return;
+    }
     rmdirSync(abs);
-    dir = dirname(dir);
+    dir = dirname(dir).replace(/\\/g, "/");
   }
 }
 

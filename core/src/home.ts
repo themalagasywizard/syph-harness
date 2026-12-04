@@ -16,6 +16,18 @@ export const DEFAULTS_DIR = process.env.SYPH_DEFAULTS_DIR ?? resolve(dirname(fil
 const ADDED_DEFAULTS: Record<number, string[]> = {
   2: ["skills/research-report-pdf", "skills/research-report-kit"],
   3: ["skills/research-report-pdf/writing.md", "skills/research-report-pdf/build.md", "evals/cases/longtask-report-mini.json"],
+  4: [
+    "skills/xlsx-studio",
+    "skills/docx-studio",
+    "skills/pdf-toolkit",
+    "skills/interactive-canvas",
+    "skills/webapp-qa",
+    "skills/code-review",
+    "skills/ship-pr",
+    "skills/security-audit",
+    "skills/morning-briefing",
+    "skills/import-harness",
+  ],
 };
 
 /**
@@ -84,6 +96,7 @@ export class Home {
     const out: string[] = [];
     const walk = (d: string) => {
       for (const name of readdirSync(d)) {
+        if (name === "__pycache__" || name.endsWith(".pyc")) continue;
         const full = join(d, name);
         if (statSync(full).isDirectory()) walk(full);
         else out.push(relative(this.root, full).split(sep).join("/"));

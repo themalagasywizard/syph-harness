@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { acceptProposal, commitUserChange, createProposal, getProposal, rollbackProposal } from "../src/evolve/proposals.ts";
 import { reviewRun } from "../src/evolve/review.ts";
 import { buildSystemPrompt } from "../src/context.ts";
+import { docxPreview, xlsxPreview } from "../src/files/office.ts";
 import { auditSkills, listAllSkills, listSkills, readSkill, skillFile, skillInfos, skillProposal, skillSimilarity } from "../src/skills.ts";
 import { listProposals } from "../src/evolve/proposals.ts";
 import { ToolRegistry } from "../src/tools/registry.ts";
@@ -148,21 +150,25 @@ test("the research report skills ship with Syph, look distinct, and read_skill p
 
 test("an existing home gets the default skills added since it was made, once", () => {
   const home = tempHome();
-  assert.equal(home.read(".syph-version")?.trim(), "3");
+  assert.equal(home.read(".syph-version")?.trim(), "4");
   // A home made before the research skills.
   rmSync(home.path("skills/research-report-pdf"), { recursive: true });
   rmSync(home.path("skills/research-report-kit"), { recursive: true });
+  rmSync(home.path("skills/xlsx-studio"), { recursive: true });
   writeFileSync(home.path(".syph-version"), "1\n");
   rmSync(home.path("skills/summarise"), { recursive: true });
   home.init();
   assert.ok(home.exists("skills/research-report-pdf/SKILL.md"));
   assert.ok(home.exists("skills/research-report-kit/kit/content/00-front.html"));
+  assert.ok(home.exists("skills/xlsx-studio/SKILL.md"));
   assert.ok(!home.exists("skills/summarise/SKILL.md"), "older defaults the user deleted stay deleted");
-  assert.equal(home.read(".syph-version")?.trim(), "3");
+  assert.equal(home.read(".syph-version")?.trim(), "4");
   // Deleting a new one afterwards sticks too.
   rmSync(home.path("skills/research-report-kit"), { recursive: true });
+  rmSync(home.path("skills/xlsx-studio"), { recursive: true });
   home.init();
   assert.ok(!home.exists("skills/research-report-kit/SKILL.md"));
+  assert.ok(!home.exists("skills/xlsx-studio/SKILL.md"));
   // A skill the user already had at that path is left alone.
   writeFileSync(home.path(".syph-version"), "1\n");
   writeFileSync(home.path("skills/research-report-pdf/SKILL.md"), skillFile("research-report-pdf", "My own version.", "1. Mine."));
@@ -198,4 +204,124 @@ test("read_skill reads a skill's reference file by name, and only inside its fol
   assert.match(ok.result, /component sheet/);
   const out = await reg.execute("read_skill", JSON.stringify({ name: "research-report-pdf", file: "../../config.json" }), ctxFor(home));
   assert.equal(out.ok, false);
+});
+
+test("all prebuilt harness skills appear in the skill area, pass audit cleanly, and can be toggled and removed", () => {
+  const home = tempHome();
+  const expected = [
+    "xlsx-studio",
+    "docx-studio",
+    "pdf-toolkit",
+    "interactive-canvas",
+    "webapp-qa",
+    "code-review",
+    "ship-pr",
+    "security-audit",
+    "morning-briefing",
+    "import-harness",
+  ];
+  const infos = skillInfos(home, listProposals(home));
+  for (const name of expected) {
+    const info = infos.find((s) => s.name === name);
+    assert.ok(info, `expected prebuilt skill ${name}`);
+    assert.equal(info.active, true);
+    assert.equal(info.createdBy, "default");
+  }
+  const audit = auditSkills(home, infos);
+  assert.deepEqual(audit.duplicates, [], `unexpected overlap: ${JSON.stringify(audit.duplicates)}`);
+  assert.deepEqual(audit.empty, []);
+
+  // Toggle off and back on (same call path as PUT /api/skills/:name).
+  commitUserChange(home, skillProposal(home, [{ action: "deactivate", name: "code-review" }], "Turned off.", "user"));
+  assert.equal(listAllSkills(home).find((s) => s.name === "code-review")?.active, false);
+  assert.ok(!listSkills(home).some((s) => s.name === "code-review"));
+  commitUserChange(home, skillProposal(home, [{ action: "activate", name: "code-review" }], "Turned on.", "user"));
+  assert.ok(listSkills(home).some((s) => s.name === "code-review"));
+
+  // Delete a multi-file default skill (even with stray __pycache__ artifacts), confirm it stays deleted across init(), and Undo restores it.
+  mkdirSync(home.path("skills/xlsx-studio/scripts/__pycache__"), { recursive: true });
+  writeFileSync(home.path("skills/xlsx-studio/scripts/__pycache__/stale.pyc"), Buffer.from([0, 1, 2, 3]));
+  const del = commitUserChange(home, skillProposal(home, [{ action: "delete", name: "xlsx-studio" }], "Deleted.", "user"));
+  assert.equal(existsSync(home.path("skills/xlsx-studio")), false);
+  assert.ok(!listAllSkills(home).some((s) => s.name === "xlsx-studio"));
+  home.init();
+  assert.ok(!listAllSkills(home).some((s) => s.name === "xlsx-studio"), "deleted default skill is never resurrected");
+  rollbackProposal(home, del.id);
+  assert.ok(home.exists("skills/xlsx-studio/scripts/xlsx_studio.mjs"));
+  assert.ok(listSkills(home).some((s) => s.name === "xlsx-studio"));
+});
+
+test("xlsx-studio, docx-studio, and pdf-toolkit scripts build and inspect real files compatible with Syph previewers", () => {
+  const home = tempHome();
+  const ws = home.path("workspace");
+
+  // 1. xlsx-studio: build + audit + Syph xlsxPreview check
+  const xlsxSpec = join(ws, "model.json");
+  const xlsxOut = join(ws, "model.xlsx");
+  writeFileSync(
+    xlsxSpec,
+    JSON.stringify({
+      theme: "navy",
+      sheets: [
+        {
+          name: "Summary",
+          columns: [
+            { header: "Region", width: 20 },
+            { header: "Q3", format: "currency" },
+            { header: "Q4", format: "currency" },
+            { header: "Growth", format: "percent" },
+          ],
+          rows: [
+            ["North", 200, 250, "=(C2-B2)/B2"],
+            ["South", 300, 450, "=(C3-B3)/B3"],
+            { cells: ["Total", "=SUM(B2:B3)", "=SUM(C2:C3)", "=(C4-B4)/B4"], style: "total" },
+          ],
+        },
+      ],
+    }),
+  );
+  const xlsxScript = home.path("skills/xlsx-studio/scripts/xlsx_studio.mjs");
+  execFileSync(process.execPath, [xlsxScript, "build", xlsxSpec, xlsxOut], { encoding: "utf8" });
+  const auditOut = execFileSync(process.execPath, [xlsxScript, "audit", xlsxOut], { encoding: "utf8" });
+  assert.match(auditOut, /AUDIT OK: 1 sheet\(s\).*5 formula\(s\), 0 formula errors/);
+  const sheets = xlsxPreview(readFileSync(xlsxOut));
+  assert.equal(sheets[0].name, "Summary");
+  assert.deepEqual(sheets[0].rows[3], ["Total", "500", "700", "40%"]);
+
+  // 2. docx-studio: build + Syph docxPreview check
+  const docxSpec = join(ws, "proposal.json");
+  const docxOut = join(ws, "proposal.docx");
+  writeFileSync(
+    docxSpec,
+    JSON.stringify({
+      title: "Migration Memo",
+      subtitle: "Phased rollout plan",
+      meta: [["Owner", "Platform"]],
+      blocks: [
+        { type: "callout", tone: "info", title: "Key Takeaway", text: "Cutover reduces spend by **34%**." },
+        { type: "h1", text: "1. Milestones" },
+        { type: "bullets", items: ["Wave 1 stateless", "Wave 2 database"] },
+        { type: "table", headers: ["Wave", "Owner"], rows: [["1", "Core"]] },
+      ],
+    }),
+  );
+  const docxScript = home.path("skills/docx-studio/scripts/docx_studio.mjs");
+  execFileSync(process.execPath, [docxScript, "build", docxSpec, docxOut], { encoding: "utf8" });
+  const html = docxPreview(readFileSync(docxOut));
+  assert.match(html, /Migration Memo/);
+  assert.match(html, /<b>34%<\/b>/);
+  assert.match(html, /Wave 1 stateless/);
+
+  // 3. pdf-toolkit: info + extract-text on a valid minimal PDF
+  const pdfPath = join(ws, "sample.pdf");
+  const extractedPath = join(ws, "sample.txt");
+  const stream = "BT /F1 12 Tf 72 720 Td (Invoice Total: $4,250.00) Tj ET";
+  const pdf = `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R >> endobj\n4 0 obj << /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n5 0 obj << /Title (Q4 Invoice) >> endobj\n%%EOF\n`;
+  writeFileSync(pdfPath, pdf, "latin1");
+  const pdfScript = home.path("skills/pdf-toolkit/scripts/pdf_tool.mjs");
+  const infoOut = execFileSync(process.execPath, [pdfScript, "info", pdfPath], { encoding: "utf8" });
+  assert.match(infoOut, /Pages:\s+1/);
+  assert.match(infoOut, /Title:\s+Q4 Invoice/);
+  execFileSync(process.execPath, [pdfScript, "extract-text", pdfPath, "--out", extractedPath], { encoding: "utf8" });
+  assert.match(readFileSync(extractedPath, "utf8"), /Invoice Total: \$4,250\.00/);
 });

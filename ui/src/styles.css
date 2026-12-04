@@ -493,7 +493,10 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.55; }
 /* Background chats */
 .live-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; margin: 0 6px 0 auto; background: var(--accent); animation: live-pulse 1.4s ease-in-out infinite; }
 .live-dot.waiting { background: var(--warn); animation: none; }
-.chat-row:hover .live-dot { display: none; }
+.chat-row:not(.proj-row):hover .live-dot { display: none; }
+.proj-activity { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; padding-right: 2px; }
+.nav-item .proj-activity svg.proj-spin { color: var(--accent); }
+.proj-activity-count { font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1; }
 @keyframes live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
 .pill.yolo.on { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
 .banner.bad { color: var(--err); }
@@ -939,6 +942,9 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.55; }
 .skill-main .name { font-weight: 500; display: flex; align-items: center; gap: 8px; }
 .skill-main .sub { color: var(--muted); font-size: 13px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skill-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--faint); font-size: 12px; margin-top: 6px; }
+.skill-actions { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.skill-row .skill-del { color: var(--faint); opacity: .75; }
+.skill-row .skill-del:hover { color: var(--err); opacity: 1; }
 .kind.pending { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
 .skill-modal { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; }
 .skill-modal-head { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
