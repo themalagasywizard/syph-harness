@@ -3,9 +3,9 @@ name: iOS build
 
 on:
   push:
-    paths: ["ios/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "apple/SyphKit/**", ".github/workflows/ios.yml"]
   pull_request:
-    paths: ["ios/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "apple/SyphKit/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 jobs:

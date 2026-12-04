@@ -110,7 +110,7 @@ test("chat history becomes Responses input, with tool calls and results paired",
 
 test("a sign-in pasted by hand is exchanged for tokens and stored outside the agent's reach", async () => {
   const { srv, tokenBodies } = await fakeOpenAI();
-  const blocker = createServer().listen(0);
+  const blocker = createServer().listen(0, "127.0.0.1");
   await new Promise((r) => blocker.once("listening", r));
   process.env.SYPH_CHATGPT_CALLBACK_PORT = String((blocker.address() as any).port); // taken, so manual
   const home = tempHome();

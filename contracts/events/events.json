@@ -1,0 +1,5 @@
+{
+  "$comment": "Every event a chat's run can stream on GET /api/chats/:id/stream (core/src/types.ts AgentEvent). Each matches $defs.AgentEvent in contracts/api/schemas.json. `idle` is sent alone when the chat has no run. Apps must ignore types they don't know, so new types are additive.",
+  "version": 1,
+  "types": ["run_start", "token", "tool_call", "tool_result", "note", "message", "steer", "approval_request", "approval_done", "plan", "files", "status", "step", "terminal", "contract", "checks", "error", "run_end", "idle"]
+}

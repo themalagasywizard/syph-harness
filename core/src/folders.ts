@@ -12,7 +12,10 @@ export type FolderScope = "project" | "chat" | "coordinator";
 export type LinkedFolder = FolderLink & { scope: FolderScope };
 
 const WIN = process.platform === "win32";
-const norm = (p: string) => (WIN ? resolve(p).toLowerCase() : resolve(p));
+// Windows and macOS (APFS by default) don't tell /Users/Me from /users/me, so neither may the checks.
+const FOLD_CASE = WIN || process.platform === "darwin";
+const norm = (p: string) => (FOLD_CASE ? resolve(p).toLowerCase() : resolve(p));
+const EXAMPLE = WIN ? "C:\\Users\\you\\Documents\\Project" : process.platform === "darwin" ? "/Users/you/Documents/Project" : "/home/you/project";
 
 /** True when `p` is `dir` or inside it. */
 export function within(dir: string, p: string) {
@@ -71,7 +74,7 @@ export function folderFor(folders: LinkedFolder[], abs: string): LinkedFolder | 
 
 /** Why a folder can't be linked, or null when it can. */
 export function linkProblem(home: Home, path: string): string | null {
-  if (!path || !isAbsolute(path)) return "Give the folder's full path, for example C:\\Users\\you\\Documents\\Project.";
+  if (!path || !isAbsolute(path)) return `Give the folder's full path, for example ${EXAMPLE}.`;
   const abs = resolve(path);
   if (!existsSync(abs)) return `There is no folder at ${abs}.`;
   if (!statSync(abs).isDirectory()) return `${abs} is a file. Link the folder it is in.`;

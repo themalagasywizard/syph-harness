@@ -870,6 +870,25 @@ export function ChatView({ chatId, projectId: initialProject, draft: initialDraf
 
       <div className="composer-wrap">
         {error && <div className="banner bad">{error}</div>}
+        {chat?.link?.state === "handed_off" && (
+          <div className="banner">
+            This chat continues on {chat.link.handedOffTo ?? "another computer"}, carried there by your phone. You can read it here; to carry on here instead,{" "}
+            <button
+              className="link-btn"
+              onClick={async () => {
+                try {
+                  await api.post("/link/reclaim", { chatId: chat.id });
+                  setChat(await api.get<Chat>(`/chats/${chat.id}`));
+                } catch (e) {
+                  setError((e as Error).message);
+                }
+              }}
+            >
+              take it back
+            </button>
+            .
+          </div>
+        )}
         {noKey && <div className="banner">Add your OpenRouter key in <a href="#/settings">Settings</a> to chat with {model?.replace("openrouter:", "")}.</div>}
         {noMiniMaxKey && <div className="banner">Add your MiniMax key in <a href="#/settings">Settings</a> to chat with {modelLabel(model)}.</div>}
         {noChatGpt && <div className="banner">Sign in with your ChatGPT account in <a href="#/settings">Settings</a> to chat with {modelLabel(model)}.</div>}

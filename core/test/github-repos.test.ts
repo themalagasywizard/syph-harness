@@ -163,3 +163,34 @@ test("GitHub connector: built in, keeps the token from an older GitHub connector
     server.close();
   }
 });
+
+test("git tool: pushes to main of Syph's own repo are refused, branches are fine", async () => {
+  const { harnessPushBlocked, isHarnessRepo, pushTargets } = await import("../src/repos.ts");
+  assert.equal(isHarnessRepo("https://github.com/themalagasywizard/syph-harness"), true);
+  assert.equal(isHarnessRepo("https://github.com/someone/syph-harness.git"), true);
+  assert.equal(isHarnessRepo("git@github.com:someone/syph-harness.git"), true);
+  assert.equal(isHarnessRepo("https://github.com/me/demo"), false);
+  assert.deepEqual(pushTargets([], "main"), ["main"]);
+  assert.deepEqual(pushTargets(["origin"], "feature/x"), ["feature/x"]);
+  assert.deepEqual(pushTargets(["origin", "HEAD:main"], "feature/x"), ["main"]);
+  assert.deepEqual(pushTargets(["-u", "origin", "refs/heads/master"], "x"), ["master"]);
+  assert.deepEqual(pushTargets(["origin", "--all"], "x"), ["*"]);
+  const url = "https://github.com/themalagasywizard/syph-harness";
+  assert.match(harnessPushBlocked(url, ["main"]) ?? "", /pull request/);
+  assert.match(harnessPushBlocked(url, ["*"]) ?? "", /isn't allowed/);
+  assert.equal(harnessPushBlocked(url, ["agent/mac/chat"]), null);
+  assert.equal(harnessPushBlocked("https://github.com/me/demo", ["main"]), null);
+});
+
+test("git tool: refuses `git push` on main of a syph-harness clone, even in YOLO mode", async () => {
+  const home = tempHome({ approval: { autoAccept: { memory: true, skill: true }, yolo: true } });
+  const h = await new Harness(home).init({ mcp: false, scheduler: false });
+  const { dir, project } = setupRepo(h);
+  sh(dir, "remote", "set-url", "origin", join(dir, "..", "..", "origin.git"));
+  store.updateProject(h.home, project.id, { repos: [{ name: "syph-harness", url: "https://github.com/themalagasywizard/syph-harness", path: dir, connector: "github", connectedAt: new Date().toISOString() }] });
+  writeFileSync(join(dir, "x.txt"), "x");
+  sh(dir, "add", "-A");
+  sh(dir, "-c", "user.name=T", "-c", "user.email=t@x", "commit", "-m", "x");
+  const tool = h.tools().get("git")!;
+  await assert.rejects(async () => tool.run({ args: ["push", "origin", "main"] } as any, { chatId: undefined, projectId: project.id } as any), /isn't allowed/);
+});

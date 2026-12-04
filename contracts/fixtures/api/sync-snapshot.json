@@ -1,0 +1,565 @@
+{
+  "ok": true,
+  "serverId": "srv_demo0000000000",
+  "computer": "Demo Mac",
+  "port": 7338,
+  "urls": [],
+  "time": "2026-12-01T00:00:00.000Z",
+  "syncedAt": "2026-12-01T00:00:00.000Z",
+  "shareKeysForOffline": false,
+  "state": {
+    "config": {
+      "providers": [
+        {
+          "name": "openrouter",
+          "baseUrl": "https://openrouter.ai/api/v1",
+          "apiKeyEnv": "OPENROUTER_API_KEY"
+        },
+        {
+          "name": "minimax",
+          "baseUrl": "https://api.minimax.io/v1",
+          "apiKeyEnv": "MINIMAX_API_KEY"
+        },
+        {
+          "name": "gemini",
+          "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+          "apiKeyEnv": "GEMINI_API_KEY"
+        },
+        {
+          "name": "chatgpt",
+          "baseUrl": "https://chatgpt.com/backend-api/codex"
+        },
+        {
+          "name": "ollama",
+          "baseUrl": "http://localhost:11434/v1"
+        },
+        {
+          "name": "lmstudio",
+          "baseUrl": "http://localhost:1234/v1"
+        }
+      ],
+      "defaults": {
+        "chatModel": "openrouter:deepseek/deepseek-chat-v3.1",
+        "taskModel": "openrouter:deepseek/deepseek-chat-v3.1",
+        "frontendModel": "",
+        "reflectorModel": "openrouter:deepseek/deepseek-chat-v3.1",
+        "judgeModel": "openrouter:deepseek/deepseek-chat-v3.1",
+        "helperModel": ""
+      },
+      "budgets": {
+        "dailyUsd": {
+          "chat": 2,
+          "tasks": 1,
+          "evolve": 2
+        },
+        "geminiMonthlyCreditUsd": 10
+      },
+      "approval": {
+        "autoAccept": {
+          "memory": false,
+          "skill": false
+        },
+        "yolo": false,
+        "yoloTasks": false,
+        "allowCommands": [],
+        "taskCommands": []
+      },
+      "evolve": {
+        "samplesPerCase": 2,
+        "maxAttempts": 3,
+        "heldOutFraction": 0.2
+      },
+      "killSwitch": false,
+      "mcpServers": [],
+      "agent": {
+        "shortSteps": 30,
+        "maxUsdPerRun": 0.5,
+        "maxMinutes": 30,
+        "longSteps": 0,
+        "longMinutes": 0,
+        "maxUsdPerLongRun": 0,
+        "reviewAfterErrors": 4,
+        "gitCheckpoints": true,
+        "lazyTools": true,
+        "maxThreads": 3,
+        "coordinatorWakesPerHour": 6,
+        "threadBriefs": true,
+        "workingBudget": 128000,
+        "maxPromptTokensPerRun": 0,
+        "quotaReservePct": 3,
+        "autoResume": true,
+        "effortBySteps": true,
+        "stableTools": true
+      },
+      "hasOpenRouterKey": false,
+      "hasMiniMaxKey": false,
+      "hasGeminiKey": false,
+      "hasChatGpt": false
+    },
+    "projects": [
+      {
+        "id": "p_demo_site",
+        "name": "Website relaunch",
+        "description": "New marketing site and pricing page",
+        "color": "#a9b8cc",
+        "createdAt": "2026-11-30T09:00:00.000Z",
+        "updatedAt": "2026-11-30T14:00:00.000Z",
+        "coordinatorChatId": "c_demo_coord",
+        "coordinatorWake": true,
+        "folder": "/Users/demo/.syph/projects/p_demo_site/files",
+        "chatCount": 2,
+        "taskCount": 0
+      },
+      {
+        "id": "p_demo_research",
+        "name": "Market research",
+        "description": "Competitor landscape",
+        "color": "#a6c2ad",
+        "createdAt": "2026-11-30T09:10:00.000Z",
+        "updatedAt": "2026-11-30T12:20:00.000Z",
+        "folder": "/Users/demo/.syph/projects/p_demo_research/files",
+        "chatCount": 0,
+        "taskCount": 1
+      }
+    ],
+    "chats": [
+      {
+        "createdAt": "2026-11-30T12:20:00.000Z",
+        "updatedAt": "2026-11-30T13:20:00.000Z",
+        "model": "openrouter:deepseek/deepseek-chat-v3.1",
+        "id": "c_demo_coord",
+        "title": "Website relaunch",
+        "projectId": "p_demo_site",
+        "role": "coordinator"
+      },
+      {
+        "createdAt": "2026-11-30T12:22:00.000Z",
+        "updatedAt": "2026-11-30T13:19:00.000Z",
+        "model": "openrouter:deepseek/deepseek-chat-v3.1",
+        "id": "c_demo_thread_page",
+        "title": "Build the pricing page",
+        "projectId": "p_demo_site",
+        "role": "thread",
+        "parentId": "c_demo_coord",
+        "origin": "coordinator",
+        "threadState": "review_ready",
+        "summary": "Wrote pricing.html with three plans."
+      },
+      {
+        "createdAt": "2026-11-30T12:23:00.000Z",
+        "updatedAt": "2026-11-30T12:23:00.000Z",
+        "model": "openrouter:deepseek/deepseek-chat-v3.1",
+        "id": "c_demo_thread_copy",
+        "title": "Review the copy",
+        "projectId": "p_demo_site",
+        "role": "thread",
+        "parentId": "c_demo_coord",
+        "origin": "coordinator",
+        "threadState": "blocked",
+        "summary": "Needs the brand tone guide."
+      },
+      {
+        "createdAt": "2026-11-30T11:30:00.000Z",
+        "updatedAt": "2026-11-30T11:31:00.000Z",
+        "model": "openrouter:deepseek/deepseek-chat-v3.1",
+        "id": "c_demo_credit",
+        "title": "Out of credit"
+      },
+      {
+        "createdAt": "2026-11-30T11:00:00.000Z",
+        "updatedAt": "2026-11-30T11:01:00.000Z",
+        "model": "openrouter:deepseek/deepseek-chat-v3.1",
+        "id": "c_demo_question",
+        "title": "Pick a model for the report"
+      },
+      {
+        "createdAt": "2026-11-30T10:00:00.000Z",
+        "updatedAt": "2026-11-30T10:01:00.000Z",
+        "model": "openrouter:deepseek/deepseek-chat-v3.1",
+        "id": "c_demo_hello",
+        "title": "Summarise the market notes",
+        "pinned": true
+      },
+      {
+        "createdAt": "2026-11-30T09:30:00.000Z",
+        "updatedAt": "2026-11-30T09:31:00.000Z",
+        "model": "openrouter:deepseek/deepseek-chat-v3.1",
+        "id": "c_demo_task_run",
+        "title": "Morning digest",
+        "progressKey": "task-tk_demo_digest"
+      }
+    ],
+    "pendingProposals": 1,
+    "spend": {
+      "chat": 0,
+      "tasks": 0,
+      "evolve": 0
+    },
+    "strategies": [
+      {
+        "name": "direct",
+        "description": "One agent run. Best for strong models."
+      },
+      {
+        "name": "verify",
+        "description": "Run, self-check against the request, and revise once if the check finds problems. Helps smaller models follow instructions."
+      },
+      {
+        "name": "best_of_n",
+        "description": "Sample 3 answers (no tools) and let a judge pick the best. For writing and reasoning without side effects."
+      },
+      {
+        "name": "cascade",
+        "description": "Answer with this (usually local) model, check it, and escalate to the profile's escalateTo model if the check fails."
+      }
+    ],
+    "skills": [
+      {
+        "name": "frontend-design",
+        "description": "Build agency-grade, high-conversion landing pages, marketing sites, and web UIs for any business or product. Use for all frontend, website, landing page, and visual UI tasks.",
+        "path": "skills/frontend-design/SKILL.md",
+        "dir": "frontend-design",
+        "active": true
+      },
+      {
+        "name": "plan-and-verify",
+        "description": "Use for multi-step work (code changes, data processing, research) where mistakes are costly.",
+        "path": "skills/plan-and-verify/SKILL.md",
+        "dir": "plan-and-verify",
+        "active": true
+      },
+      {
+        "name": "pptx-studio",
+        "description": "Create executive-grade 16:9 PowerPoint (.pptx) presentations from web research (e.g. morning AI news recaps) or structured CRM/Odoo/business data. Use whenever asked to build a slide deck, presentation, briefing deck, KPI scorecard deck, or pipeline review .pptx.",
+        "path": "skills/pptx-studio/SKILL.md",
+        "dir": "pptx-studio",
+        "active": true
+      },
+      {
+        "name": "research-report-kit",
+        "description": "Build kit for the research-report-pdf skill: Python scripts that turn report.json, sources.py, figures.py and content/*.html into the finished PDF, with proof images and checks. Load it when that skill asks for it.",
+        "path": "skills/research-report-kit/SKILL.md",
+        "dir": "research-report-kit",
+        "active": true
+      },
+      {
+        "name": "research-report-pdf",
+        "description": "Use for in-depth research delivered as a designed PDF report (landscape or competitor research, ratings, outlook, recommendations for our product) in our house style.",
+        "path": "skills/research-report-pdf/SKILL.md",
+        "dir": "research-report-pdf",
+        "active": true
+      },
+      {
+        "name": "summarise",
+        "description": "Summarise a document, page or paper into a short brief with the key points first.",
+        "path": "skills/summarise/SKILL.md",
+        "dir": "summarise",
+        "active": true
+      },
+      {
+        "name": "write-skill",
+        "description": "Turn a procedure from this conversation into a reusable skill and propose it.",
+        "path": "skills/write-skill/SKILL.md",
+        "dir": "write-skill",
+        "active": true
+      }
+    ],
+    "extensions": [],
+    "mcp": [],
+    "homePath": "/Users/demo/.syph",
+    "workspacePath": "/Users/demo/.syph/workspace",
+    "github": {
+      "connected": false,
+      "state": "needs_setup"
+    },
+    "browser": {
+      "open": false,
+      "url": "",
+      "title": "",
+      "loading": false,
+      "canGoBack": false,
+      "canGoForward": false,
+      "agentActive": false,
+      "consoleErrors": [],
+      "devtoolsOpen": false,
+      "native": false
+    }
+  },
+  "chats": [
+    {
+      "createdAt": "2026-11-30T12:20:00.000Z",
+      "updatedAt": "2026-11-30T13:20:00.000Z",
+      "model": "openrouter:deepseek/deepseek-chat-v3.1",
+      "id": "c_demo_coord",
+      "title": "Website relaunch",
+      "projectId": "p_demo_site",
+      "role": "coordinator",
+      "turns": [
+        {
+          "id": "t1",
+          "role": "user",
+          "content": "Build the new pricing page and check the copy.",
+          "createdAt": "2026-11-30T12:20:00.000Z"
+        },
+        {
+          "id": "t2",
+          "role": "assistant",
+          "model": "openrouter:deepseek/deepseek-chat-v3.1",
+          "createdAt": "2026-11-30T12:21:00.000Z",
+          "content": "I started two threads: one builds the page, one reviews the copy."
+        },
+        {
+          "id": "t3",
+          "role": "assistant",
+          "model": "openrouter:deepseek/deepseek-chat-v3.1",
+          "createdAt": "2026-11-30T13:20:00.000Z",
+          "auto": true,
+          "content": "The pricing page is ready for review.",
+          "threadUpdate": {
+            "threadId": "c_demo_thread_page",
+            "title": "Build the pricing page",
+            "state": "review_ready",
+            "summary": "Wrote pricing.html with three plans.",
+            "costUsd": 0.04,
+            "filesChanged": 1
+          }
+        }
+      ],
+      "running": false
+    },
+    {
+      "createdAt": "2026-11-30T12:22:00.000Z",
+      "updatedAt": "2026-11-30T13:19:00.000Z",
+      "model": "openrouter:deepseek/deepseek-chat-v3.1",
+      "id": "c_demo_thread_page",
+      "title": "Build the pricing page",
+      "projectId": "p_demo_site",
+      "role": "thread",
+      "parentId": "c_demo_coord",
+      "origin": "coordinator",
+      "threadState": "review_ready",
+      "summary": "Wrote pricing.html with three plans.",
+      "turns": [
+        {
+          "id": "t1",
+          "role": "user",
+          "content": "Build pricing.html with Free, Pro and Team.",
+          "createdAt": "2026-11-30T12:22:00.000Z"
+        },
+        {
+          "id": "t2",
+          "role": "assistant",
+          "model": "openrouter:deepseek/deepseek-chat-v3.1",
+          "createdAt": "2026-11-30T13:19:00.000Z",
+          "durationMs": 3400000,
+          "content": "Done. **pricing.html** has the three plans.",
+          "toolCalls": [
+            {
+              "id": "tc1",
+              "name": "write_file",
+              "args": {
+                "path": "pricing.html"
+              },
+              "result": "Wrote 92 bytes",
+              "ok": true,
+              "ms": 4
+            }
+          ],
+          "files": [
+            {
+              "path": "/Users/demo/.syph/projects/p_demo_site/files/pricing.html",
+              "name": "pricing.html",
+              "action": "created",
+              "size": 92,
+              "rel": "pricing.html",
+              "final": true
+            }
+          ]
+        }
+      ],
+      "running": false
+    },
+    {
+      "createdAt": "2026-11-30T12:23:00.000Z",
+      "updatedAt": "2026-11-30T12:23:00.000Z",
+      "model": "openrouter:deepseek/deepseek-chat-v3.1",
+      "id": "c_demo_thread_copy",
+      "title": "Review the copy",
+      "projectId": "p_demo_site",
+      "role": "thread",
+      "parentId": "c_demo_coord",
+      "origin": "coordinator",
+      "threadState": "blocked",
+      "summary": "Needs the brand tone guide.",
+      "turns": [
+        {
+          "id": "t1",
+          "role": "user",
+          "content": "Review the copy on the pricing page.",
+          "createdAt": "2026-11-30T12:23:00.000Z"
+        }
+      ],
+      "running": false
+    },
+    {
+      "createdAt": "2026-11-30T11:30:00.000Z",
+      "updatedAt": "2026-11-30T11:31:00.000Z",
+      "model": "openrouter:deepseek/deepseek-chat-v3.1",
+      "id": "c_demo_credit",
+      "title": "Out of credit",
+      "turns": [
+        {
+          "id": "t1",
+          "role": "user",
+          "content": "Translate this page into French.",
+          "createdAt": "2026-11-30T11:30:00.000Z"
+        },
+        {
+          "id": "t2",
+          "role": "assistant",
+          "model": "openrouter:deepseek/deepseek-chat-v3.1",
+          "createdAt": "2026-11-30T11:31:00.000Z",
+          "content": "",
+          "failure": {
+            "kind": "credits",
+            "provider": "openrouter",
+            "affordable": 1200
+          }
+        }
+      ],
+      "running": false
+    },
+    {
+      "createdAt": "2026-11-30T11:00:00.000Z",
+      "updatedAt": "2026-11-30T11:01:00.000Z",
+      "model": "openrouter:deepseek/deepseek-chat-v3.1",
+      "id": "c_demo_question",
+      "title": "Pick a model for the report",
+      "turns": [
+        {
+          "id": "t1",
+          "role": "user",
+          "content": "Write a long competitor report.",
+          "createdAt": "2026-11-30T11:00:00.000Z"
+        },
+        {
+          "id": "t2",
+          "role": "assistant",
+          "model": "openrouter:deepseek/deepseek-chat-v3.1",
+          "createdAt": "2026-11-30T11:01:00.000Z",
+          "content": "Before I start: which depth do you want?",
+          "question": {
+            "question": "How deep should the report go?",
+            "options": [
+              "A one-page brief",
+              "A full report with charts"
+            ]
+          },
+          "stopReason": "question"
+        }
+      ],
+      "running": false
+    },
+    {
+      "createdAt": "2026-11-30T10:00:00.000Z",
+      "updatedAt": "2026-11-30T10:01:00.000Z",
+      "model": "openrouter:deepseek/deepseek-chat-v3.1",
+      "id": "c_demo_hello",
+      "title": "Summarise the market notes",
+      "pinned": true,
+      "turns": [
+        {
+          "id": "t1",
+          "role": "user",
+          "content": "Summarise market-notes.md and put the prices in a table.",
+          "createdAt": "2026-11-30T10:00:00.000Z"
+        },
+        {
+          "id": "t2",
+          "role": "assistant",
+          "model": "openrouter:deepseek/deepseek-chat-v3.1",
+          "runId": "r_demo_1",
+          "createdAt": "2026-11-30T10:01:00.000Z",
+          "durationMs": 18400,
+          "content": "Here is the summary of **market-notes.md**:\n\n- Three competitors ship a desktop app.\n- None of them runs agents locally.\n\n| Plan | Monthly |\n| --- | --- |\n| Free | $0 |\n| Pro | $12 |\n| Team | $30 |\n\n```bash\ncat prices.csv\n```",
+          "toolCalls": [
+            {
+              "id": "tc1",
+              "name": "read_file",
+              "args": {
+                "path": "market-notes.md"
+              },
+              "result": "# Market notes …",
+              "ok": true,
+              "ms": 12
+            },
+            {
+              "id": "tc2",
+              "name": "read_file",
+              "args": {
+                "path": "prices.csv"
+              },
+              "result": "plan,monthly …",
+              "ok": true,
+              "ms": 9
+            }
+          ],
+          "plan": [
+            {
+              "text": "Read the notes",
+              "status": "done"
+            },
+            {
+              "text": "Read the prices",
+              "status": "done"
+            },
+            {
+              "text": "Write the summary",
+              "status": "done"
+            }
+          ],
+          "files": [
+            {
+              "path": "/Users/demo/.syph/workspace/market-notes.md",
+              "name": "market-notes.md",
+              "action": "modified",
+              "size": 96,
+              "rel": "market-notes.md",
+              "final": true
+            }
+          ],
+          "usage": {
+            "promptTokens": 4200,
+            "completionTokens": 310,
+            "costUsd": 0.0012
+          }
+        }
+      ],
+      "running": false
+    },
+    {
+      "createdAt": "2026-11-30T09:30:00.000Z",
+      "updatedAt": "2026-11-30T09:31:00.000Z",
+      "model": "openrouter:deepseek/deepseek-chat-v3.1",
+      "id": "c_demo_task_run",
+      "title": "Morning digest",
+      "progressKey": "task-tk_demo_digest",
+      "turns": [
+        {
+          "id": "t1",
+          "role": "user",
+          "content": "Summarise my unread email.",
+          "createdAt": "2026-11-30T09:30:00.000Z"
+        },
+        {
+          "id": "t2",
+          "role": "assistant",
+          "model": "openrouter:deepseek/deepseek-chat-v3.1",
+          "createdAt": "2026-11-30T09:31:00.000Z",
+          "content": "You have **3 unread emails**. Nothing needs an answer today."
+        }
+      ],
+      "running": false
+    }
+  ]
+}

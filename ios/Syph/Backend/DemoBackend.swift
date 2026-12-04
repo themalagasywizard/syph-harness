@@ -890,17 +890,4 @@ final class DemoBackend: SyphBackend, @unchecked Sendable {
     }
 }
 
-func iso(_ d: Date) -> String { ISO8601DateFormatter.syph.string(from: d) }
 
-extension ISO8601DateFormatter {
-    static let syph: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-    static let plain: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f
-    }()
-}

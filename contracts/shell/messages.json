@@ -1,0 +1,30 @@
+{
+  "$comment": "Messages between the engine and the app window around it (server/src/shell.ts). Windows sends them over Node IPC, the Mac over GET /api/shell/events (server-sent events, engine to window) and POST /api/shell/reply (window to engine), both with the x-syph-shell header set to SYPH_SHELL_TOKEN. Additive changes only, like the API.",
+  "toShell": {
+    "syph:hello": { "fields": {}, "note": "Sent once when the Mac window connects." },
+    "syph:browser:req": { "fields": { "reqId": "string", "cmd": "BrowserCommand", "fromAgent": "boolean" }, "answer": "syph:browser:res" },
+    "syph:pickFolder": { "fields": { "reqId": "string" }, "answer": "syph:picked" },
+    "syph:open": { "fields": { "path": "absolute path" }, "note": "Open the file in its default app." },
+    "syph:reveal": { "fields": { "path": "absolute path" }, "note": "Show the file in Finder or Explorer." }
+  },
+  "fromShell": {
+    "syph:browser:res": { "fields": { "reqId": "string", "ok": "boolean", "data": "object, optional", "error": "string, optional" } },
+    "syph:browser:state": { "fields": { "state": "partial BrowserState" }, "note": "Sent whenever the page, title, loading or history changes." },
+    "syph:picked": { "fields": { "reqId": "string", "path": "string or null (cancelled)" } }
+  },
+  "browser": {
+    "actions": ["state", "open", "close", "navigate", "back", "forward", "reload", "devtools", "external", "screenshot", "inspect", "click", "type", "scroll"],
+    "answers": {
+      "open": "{ ok, url, title, consoleErrors }",
+      "navigate": "{ ok, url, title, consoleErrors }",
+      "screenshot": "{ ok, base64 (PNG), width, height, url, title }",
+      "inspect": "{ ok, title, url, viewport, documentHeight, horizontalOverflow, fonts, paletteSample, headings, imageCount, brokenImages, interactive, consoleErrors }",
+      "click": "{ ok, tag, text } or { ok: false, error }",
+      "type": "{ ok, tag } or { ok: false, error }",
+      "scroll": "{ ok, scrollY, maxScroll }",
+      "devtools": "{ ok, devtoolsOpen }",
+      "other": "{ ok }"
+    },
+    "inspectScript": "contracts/shell/inspect.js"
+  }
+}

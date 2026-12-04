@@ -1,4 +1,4 @@
-// Terminal commands the agent runs: PowerShell (or cmd) on Windows, sh elsewhere. Each command is
+// Terminal commands the agent runs: PowerShell (or cmd) on Windows, zsh on macOS, sh elsewhere. Each command is
 // a tracked process with a log entry the chat shows, live output, and a Stop button that kills the
 // whole process tree. Stopping the run (or a timeout) kills it too.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -8,18 +8,25 @@ import type { TerminalEntry } from "./types.ts";
 import { headTail, id, now, readJson, writeJson } from "./util.ts";
 
 export const WIN = process.platform === "win32";
+export const MAC = process.platform === "darwin";
 export type ShellKind = TerminalEntry["shell"];
 const KEEP_OUTPUT = 16_000;
 const KEEP_ENTRIES = 200;
 
 export function defaultShell(): ShellKind {
-  return WIN ? "powershell" : "sh";
+  return WIN ? "powershell" : MAC ? "zsh" : "sh";
+}
+
+/** How the shell is named to the model and in the UI. */
+export function shellLabel(): string {
+  return WIN ? "PowerShell (or cmd)" : MAC ? "zsh" : "sh";
 }
 
 /** The program and arguments that run `command` in the given shell. */
 function launch(command: string, kind: ShellKind): { file: string; args: string[]; verbatim?: boolean } {
   if (kind === "powershell") return { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", `[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; ${command}`] };
   if (kind === "cmd") return { file: process.env.ComSpec || "cmd.exe", args: ["/d", "/s", "/c", `"${command}"`], verbatim: true };
+  if (kind === "zsh") return { file: "/bin/zsh", args: ["-c", command] };
   return { file: "/bin/sh", args: ["-c", command] };
 }
 

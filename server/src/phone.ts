@@ -77,7 +77,9 @@ export class PhoneAccess {
   }
 
   computerName(): string {
-    return hostname().replace(/\.local$/i, "");
+    // The Mac app passes the name from System Settings ("Ryan's MacBook Pro"); elsewhere, the host name.
+    const named = process.env.SYPH_COMPUTER_NAME?.trim();
+    return named ? named.slice(0, 80) : hostname().replace(/\.local$/i, "");
   }
 
   port(): number {

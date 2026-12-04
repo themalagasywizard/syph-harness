@@ -344,6 +344,31 @@ private struct ChatScreen: View {
                 .padding(.horizontal, 16)
             }
 
+            if let note = app.moveNote {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.left.arrow.right").foregroundStyle(Palette.muted)
+                    Text(note).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button { app.moveNote = nil } label: { Image(systemName: "xmark").font(.caption) }
+                }
+                .padding(.horizontal, 20)
+            }
+            if let link = vm.chat?.link, link.state == "handed_off", let id = vm.chatId {
+                // This copy moved to another computer: it can be read here, and taken back.
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.right.circle").foregroundStyle(Palette.muted)
+                    Text("Continued on \(link.handedOffTo ?? "another computer").").font(.footnote).foregroundStyle(Palette.muted)
+                    Spacer(minLength: 4)
+                    Button("Take it back") {
+                        Task {
+                            try? await app.takeBack(chatId: id)
+                            await vm.load()
+                        }
+                    }
+                    .font(.footnote.weight(.semibold))
+                }
+                .padding(.horizontal, 20)
+            }
             if vm.readOnly {
                 // A chat from the computer: a message sent here waits and runs there at the next sync.
                 HStack(spacing: 10) {
@@ -432,6 +457,19 @@ private struct ChatScreen: View {
             }
             Section {
                 Button { showModels = true } label: { Label("Model: \(Fmt.model(vm.model))", systemImage: "cpu") }
+            }
+            if let id = vm.chatId, vm.live == nil, vm.chat?.link?.state != "handed_off", !app.otherComputers.isEmpty {
+                Section("Continue on") {
+                    ForEach(app.otherComputers, id: \.serverId) { pc in
+                        Button {
+                            Task {
+                                do { try await app.continueOn(chatId: id, title: vm.chat?.title ?? "This chat", target: pc) }
+                                catch { vm.error = error.localizedDescription }
+                                await vm.load()
+                            }
+                        } label: { Label(pc.name, systemImage: "laptopcomputer.and.arrow.down") }
+                    }
+                }
             }
         } label: {
             Image(systemName: vm.project == nil ? "plus" : "folder.fill")

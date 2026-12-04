@@ -1,0 +1,14 @@
+{
+  "lanes": [
+    { "id": "contracts", "paths": ["contracts/"] },
+    { "id": "engine", "paths": ["core/", "server/"] },
+    { "id": "kit", "paths": ["apple/SyphKit/"] },
+    { "id": "mac-feature", "perFolder": "apple/macOS/Syph/Features/" },
+    { "id": "mac-shell", "paths": ["apple/macOS/"] },
+    { "id": "ios", "paths": ["ios/"] },
+    { "id": "win", "paths": ["ui/", "desktop/"] },
+    { "id": "repo", "paths": [".github/", "scripts/", ""] }
+  ],
+  "generated": ["ui/src/tokens.css", "apple/SyphKit/Sources/SyphKit/Design/Tokens.swift"],
+  "free": ["README.md", "AGENTS.md", "CLAUDE.md", "package-lock.json", "contracts/features.yml"]
+}

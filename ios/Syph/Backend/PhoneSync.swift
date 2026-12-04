@@ -37,64 +37,28 @@ struct PairedComputer: Codable, Equatable, Sendable {
         UserDefaults.standard.data(forKey: defaultsKey).flatMap { try? JSONDecoder().decode(PairedComputer.self, from: $0) }
     }
     static func save(_ pc: PairedComputer?) {
-        if let pc, let d = try? JSONEncoder().encode(pc) { UserDefaults.standard.set(d, forKey: defaultsKey) }
-        else { UserDefaults.standard.removeObject(forKey: defaultsKey) }
-    }
-}
-
-/// Changes made on the phone without the computer that the computer hasn't seen yet.
-struct PhoneOutbox: Codable, Sendable {
-    /// A message for a chat that lives on the computer: the computer runs it when the phone syncs.
-    struct Prompt: Codable, Hashable, Sendable {
-        var id: String
-        var chatId: String
-        var text: String
-        var model: String?
-        var createdAt: String
-    }
-    struct NewProject: Codable, Hashable, Sendable {
-        var id: String
-        var name: String
-        var description: String
-        var instructions: String
-        var color: String?
-        var createdAt: String
+        if let pc, let d = try? JSONEncoder().encode(pc) {
+            UserDefaults.standard.set(d, forKey: defaultsKey)
+            remember(pc)
+        } else { UserDefaults.standard.removeObject(forKey: defaultsKey) }
     }
 
-    var prompts: [Prompt] = []
-    var projects: [NewProject] = []
-    var deletedChatIds: [String] = []
-
-    var count: Int { prompts.count + projects.count + deletedChatIds.count }
-    var isEmpty: Bool { count == 0 }
-
-    private static let lock = NSLock()
-    private static var url: URL {
-        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("syph", isDirectory: true)
-        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-        return d.appendingPathComponent("phone-outbox.json")
+    // Every computer this phone has paired with (a PC and a Mac, say). `load()` is the one in use;
+    // the others are where a chat can continue ("Continue on…").
+    private static let listKey = "syph.pairedComputers"
+    static func all() -> [PairedComputer] {
+        var list = UserDefaults.standard.data(forKey: listKey).flatMap { try? JSONDecoder().decode([PairedComputer].self, from: $0) } ?? []
+        if let current = load(), !list.contains(where: { $0.serverId == current.serverId }) { list.insert(current, at: 0) }
+        return list
     }
-
-    static func load() -> PhoneOutbox {
-        lock.lock(); defer { lock.unlock() }
-        return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(PhoneOutbox.self, from: $0) } ?? PhoneOutbox()
+    static func remember(_ pc: PairedComputer) {
+        var list = UserDefaults.standard.data(forKey: listKey).flatMap { try? JSONDecoder().decode([PairedComputer].self, from: $0) } ?? []
+        if let i = list.firstIndex(where: { $0.serverId == pc.serverId }) { list[i] = pc } else { list.append(pc) }
+        if let d = try? JSONEncoder().encode(list) { UserDefaults.standard.set(d, forKey: listKey) }
     }
-
-    static func update(_ change: (inout PhoneOutbox) -> Void) {
-        lock.lock(); defer { lock.unlock() }
-        var box = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(PhoneOutbox.self, from: $0) } ?? PhoneOutbox()
-        change(&box)
-        if let d = try? JSONEncoder().encode(box) { try? d.write(to: url, options: .atomic) }
-    }
-
-    /// After a push: drop what the computer took (anything added meanwhile stays).
-    static func remove(sent: PhoneOutbox) {
-        let prompts = Set(sent.prompts.map(\.id)), projects = Set(sent.projects.map(\.id)), deleted = Set(sent.deletedChatIds)
-        update { box in
-            box.prompts.removeAll { prompts.contains($0.id) }
-            box.projects.removeAll { projects.contains($0.id) }
-            box.deletedChatIds.removeAll { deleted.contains($0) }
-        }
+    static func forget(serverId: String) {
+        let list = all().filter { $0.serverId != serverId }
+        if let d = try? JSONEncoder().encode(list) { UserDefaults.standard.set(d, forKey: listKey) }
     }
 }
 

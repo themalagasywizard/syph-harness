@@ -1,12 +1,6 @@
 import SwiftUI
 import Observation
 
-struct PendingApproval: Equatable {
-    var id: String
-    var tool: String
-    var args: JSONValue?
-}
-
 /// One open chat. Watching a run, not owning it: leaving the screen only stops watching;
 /// the run carries on on the server (same model as the desktop ChatView).
 @MainActor @Observable
@@ -260,51 +254,17 @@ final class ChatViewModel {
         }
     }
 
+    /// Folds one stream event into the live answer (the same reading as the Mac app, in SyphKit's LiveRun).
     private func apply(_ e: AgentEvent) {
-        guard var t = live else { return }
-        switch e.type {
-        case "run_start":
-            t.model = e.model
-            if let at = e.at { liveStarted = Date(timeIntervalSince1970: at / 1000) }
-        case "token": t.content += e.text ?? ""
-        case "tool_call":
-            t.toolCalls = (t.toolCalls ?? []) + [ToolCallView(id: e.id ?? UUID().uuidString, name: e.name ?? "tool", args: e.args)]
-        case "tool_result":
-            t.toolCalls = t.toolCalls?.map { c in
-                guard c.id == e.id else { return c }
-                var c = c
-                c.ok = e.ok; c.result = e.result; c.ms = e.ms
-                return c
-            }
-        case "note":
-            if e.reset == true { t.content = "" }
-            if let text = e.text, !text.isEmpty { note = text }
-        case "message":
-            // A new step with tool calls replaces the text so far, unless it only asks you something (ask_user).
-            if !t.content.isEmpty, case .array(let calls)? = e.message?["tool_calls"],
-               calls.contains(where: { $0["function"]?["name"]?.string != "ask_user" }) { t.content = "" }
-        case "steer":
-            if let text = e.text, !steered.contains(text) { steered.append(text) }
-        case "approval_request":
-            approval = PendingApproval(id: e.id ?? "", tool: e.tool ?? "tool", args: e.args)
-            Haptic.warning()
-        case "approval_done":
-            if approval?.id == e.id { approval = nil }
-        case "plan":
-            t.plan = e.steps
-        case "files":
-            // Each event carries the run's files so far; keep the latest copy of each path.
-            var all = t.files ?? []
-            for f in e.files ?? [] {
-                if let i = all.firstIndex(where: { $0.path == f.path }) { all[i] = f } else { all.append(f) }
-            }
-            t.files = all
-        case "error":
-            error = e.error
-        default: break
-        }
-        if e.type == "tool_result" { approval = nil }
-        live = t
+        guard let t = live else { return }
+        var run = LiveRun(turn: t, started: liveStarted ?? Date(), note: note, approval: approval, steered: steered, error: error)
+        if run.apply(e) { Haptic.warning() }
+        live = run.turn
+        if note != run.note { note = run.note }
+        if approval != run.approval { approval = run.approval }
+        if steered != run.steered { steered = run.steered }
+        if error != run.error { error = run.error }
+        if liveStarted != run.started { liveStarted = run.started }
     }
 
     func send(_ text: String? = nil) async {

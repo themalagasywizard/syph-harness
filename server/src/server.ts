@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { PhoneAccess } from "./phone.ts";
+import { ShellChannel } from "./shell.ts";
 import { fileURLToPath } from "node:url";
 import {
   Harness,
@@ -53,6 +54,12 @@ import {
   applyPhonePush,
   phoneSnapshotChats,
   type ProviderUsage,
+  exportLink,
+  importLink,
+  markHandedOff,
+  reclaimLink,
+  handedOffReason,
+  LinkError,
 } from "@syph/core";
 
 type Handler = (req: IncomingMessage, res: ServerResponse, params: Record<string, string>, body: any) => unknown | Promise<unknown>;
@@ -69,40 +76,43 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
   };
   const home = h.home;
 
-  // Wire Electron's native WebContentsView browser over IPC when running inside Syph Desktop.
-  if (typeof process.send === "function") {
-    const pendingBrowser = new Map<string, { resolve: (v: Record<string, any>) => void; timer: ReturnType<typeof setTimeout> }>();
-    let seq = 0;
-    process.on("message", (m: any) => {
-      if (m?.type === "syph:browser:state" && m.state) {
-        h.browser.syncState(m.state);
-        return;
-      }
-      if (m?.type === "syph:browser:res" && typeof m.reqId === "string") {
-        const slot = pendingBrowser.get(m.reqId);
-        if (!slot) return;
-        clearTimeout(slot.timer);
-        pendingBrowser.delete(m.reqId);
-        if (m.ok) slot.resolve(m.data ?? { ok: true });
-        else slot.resolve({ ok: false, error: m.error ?? "Browser command failed." });
-      }
-    });
-    h.browser.setDriver(
-      {
-        exec: (cmd, fromAgent) =>
-          new Promise((resolve) => {
-            const reqId = `br_${Date.now()}_${++seq}`;
-            const timer = setTimeout(() => {
-              pendingBrowser.delete(reqId);
-              resolve({ ok: false, error: "In-app browser command timed out." });
-            }, 30_000);
-            pendingBrowser.set(reqId, { resolve, timer });
-            process.send!({ type: "syph:browser:req", reqId, cmd, fromAgent });
-          }),
-      },
-      true,
-    );
-  }
+  // The app window around the engine (Electron on Windows, Swift on the Mac) owns the native browser,
+  // the folder picker and opening files. See shell.ts.
+  const shell = new ShellChannel();
+  const pendingBrowser = new Map<string, { resolve: (v: Record<string, any>) => void; timer: ReturnType<typeof setTimeout> }>();
+  let seq = 0;
+  shell.on((m: any) => {
+    if (m.type === "syph:browser:state" && m.state && typeof m.state === "object") {
+      h.browser.syncState(m.state);
+      return;
+    }
+    if (m.type === "syph:browser:res" && typeof m.reqId === "string") {
+      const slot = pendingBrowser.get(m.reqId);
+      if (!slot) return;
+      clearTimeout(slot.timer);
+      pendingBrowser.delete(m.reqId);
+      if (m.ok) slot.resolve(m.data ?? { ok: true });
+      else slot.resolve({ ok: false, error: m.error ?? "Browser command failed." });
+    }
+  });
+  const nativeBrowser = {
+    exec: (cmd: any, fromAgent: boolean) =>
+      new Promise<Record<string, any>>((resolve) => {
+        const reqId = `br_${Date.now()}_${++seq}`;
+        const timer = setTimeout(() => {
+          pendingBrowser.delete(reqId);
+          resolve({ ok: false, error: "In-app browser command timed out." });
+        }, 30_000);
+        pendingBrowser.set(reqId, { resolve, timer });
+        if (!shell.send({ type: "syph:browser:req", reqId, cmd, fromAgent })) {
+          clearTimeout(timer);
+          pendingBrowser.delete(reqId);
+          resolve({ ok: false, error: "Syph's window is closed, so the in-app browser isn't available." });
+        }
+      }),
+  };
+  if (shell.ipc) h.browser.setDriver(nativeBrowser, true);
+  shell.onConnection((connected) => h.browser.setDriver(connected ? nativeBrowser : null, connected));
 
   // ----- State -----
   const buildState = () => {
@@ -375,11 +385,11 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
   });
   // A message starts a run on the server and returns at once. The run keeps going whatever
   // the window does; /stream follows it (replaying from the start), /stop ends it.
-  route("POST", "/api/chats/:id/messages", (_q, _s, p, body) => h.startChat(p.id, String(body?.text ?? ""), { model: body?.model, attachments: Array.isArray(body?.attachments) ? body.attachments : undefined, mode: body?.mode === "long" ? "long" : undefined }));
+  route("POST", "/api/chats/:id/messages", (_q, _s, p, body) => notHandedOff(p.id) && h.startChat(p.id, String(body?.text ?? ""), { model: body?.model, attachments: Array.isArray(body?.attachments) ? body.attachments : undefined, mode: body?.mode === "long" ? "long" : undefined }));
   // Files dropped or pasted into the message box, saved before the message is sent.
   route("POST", "/api/chats/:id/attachments", (_q, _s, p, body) => h.saveUpload(p.id, String(body?.name ?? ""), String(body?.data ?? "")));
   // A message sent while the chat works: the agent reads it at its next step.
-  route("POST", "/api/chats/:id/queue", (_q, _s, p, body) => h.queueMessage(p.id, String(body?.text ?? "")));
+  route("POST", "/api/chats/:id/queue", (_q, _s, p, body) => notHandedOff(p.id) && h.queueMessage(p.id, String(body?.text ?? "")));
   route("GET", "/api/search/chats", (req) => store.searchChats(home, qs(req).get("q") ?? ""));
   route("GET", "/api/contracts", () => h.ongoingContracts());
   route("GET", "/api/chats/:id/contract", (_q, _s, p) => h.progressOf(p.id));
@@ -534,10 +544,10 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
   route("POST", "/api/files/open", (req, _s, _p, body) => {
     const abs = fileArg(req, body);
     if (RISKY_OPEN.test(abs)) throw httpError(400, "Syph doesn't run programs or scripts from here. Use Show in folder.");
-    desktop("open", abs);
+    desktop(shell, "open", abs);
     return { ok: true };
   });
-  route("POST", "/api/files/reveal", (req, _s, _p, body) => (desktop("reveal", fileArg(req, body)), { ok: true }));
+  route("POST", "/api/files/reveal", (req, _s, _p, body) => (desktop(shell, "reveal", fileArg(req, body)), { ok: true }));
   route("GET", "/api/chats/:id/files", (_q, _s, p) => {
     const c = store.getChat(home, p.id);
     if (!c) throw httpError(404, "No such chat");
@@ -570,7 +580,7 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
   route("POST", "/api/folders/unlink", (_q, _s, _p, body) => h.unlinkFolder(target(body), String(body?.path ?? "")));
   route("POST", "/api/folders/access", (_q, _s, _p, body) => h.setFolderAccess(target(body), String(body?.path ?? ""), body?.access === "read" ? "read" : "write"));
   // The desktop app shows the system's folder picker; elsewhere the UI asks for a typed path.
-  route("POST", "/api/folders/pick", () => pickFolder());
+  route("POST", "/api/folders/pick", () => pickFolder(shell));
   route("GET", "/api/chats/:id/terminal", (_q, _s, p) => h.terminalState(p.id));
   route("DELETE", "/api/chats/:id/terminal/session", (_q, _s, p) => h.endTerminalSession(p.id));
   route("POST", "/api/terminal/:id/stop", (_q, _s, p) => h.stopCommand(p.id));
@@ -677,9 +687,57 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
     return result;
   });
 
+  // ----- Session links: the phone moves a chat between this computer and another (core/src/links.ts) -----
+  const linkCall = <T>(fn: () => T): T => {
+    try {
+      return fn();
+    } catch (e) {
+      if (e instanceof LinkError) throw httpError(e.status, e.message);
+      throw e;
+    }
+  };
+  route("GET", "/api/link/export", (req) => {
+    const chatId = qs(req).get("chatId") ?? "";
+    const who = phone.pingInfo();
+    return linkCall(() => exportLink(home, chatId, { serverId: who.serverId, computer: who.computer }, (id) => h.isLive(id)));
+  });
+  route("POST", "/api/link/import", (_q, _s, _p, body) => {
+    const r = linkCall(() => importLink(home, body, (id) => h.isLive(id)));
+    h.chatsChanged();
+    return r;
+  });
+  route("POST", "/api/link/handed-off", (_q, _s, _p, body) => {
+    const r = linkCall(() => markHandedOff(home, body?.linkId, body?.to));
+    h.chatsChanged();
+    return r;
+  });
+  route("POST", "/api/link/reclaim", (_q, _s, _p, body) => {
+    const r = linkCall(() => reclaimLink(home, String(body?.chatId ?? "")));
+    h.chatsChanged();
+    return r;
+  });
+  // ----- The Mac shell's channel (shell.ts). Hidden unless the engine was started with SYPH_SHELL_TOKEN. -----
+  route("GET", "/api/shell/events", (req, res) => {
+    if (!shell.authorized(req.headers["x-syph-shell"])) throw httpError(404, `No route GET /api/shell/events`);
+    shell.attach(res);
+    return SKIP;
+  });
+  route("POST", "/api/shell/reply", (req, _s, _p, body) => {
+    if (!shell.authorized(req.headers["x-syph-shell"])) throw httpError(404, `No route POST /api/shell/reply`);
+    if (!body || typeof body.type !== "string" || !body.type.startsWith("syph:")) throw httpError(400, "A shell message needs a syph:… type.");
+    shell.receive(body);
+    return { ok: true };
+  });
+
+  function notHandedOff(chatId: string) {
+    const why = handedOffReason(home, chatId);
+    if (why) throw httpError(409, why);
+    return true;
+  }
+
   const uiDir = opts.uiDir ?? UI_DIST;
   // Routes a phone may not call: managing phones, and opening things on this computer's screen.
-  const PHONE_BLOCKED = /^\/api\/(phone|browser|files\/(open|reveal)$)/;
+  const PHONE_BLOCKED = /^\/api\/(phone|browser|shell|files\/(open|reveal)$)/;
 
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -713,6 +771,7 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
   const server = createServer(handle);
   const phone = new PhoneAccess(h.home, handle, opts.phonePort ?? Number(process.env.SYPH_PHONE_PORT ?? 7338));
   (server as typeof server & { phone: PhoneAccess }).phone = phone;
+  (server as typeof server & { shell: ShellChannel }).shell = shell;
 
   async function finishSignIn(state: string, url: URL, res: ServerResponse) {
     let title = "Connected";
@@ -730,35 +789,23 @@ export function createApp(h: Harness, opts: { uiDir?: string; phonePort?: number
     res.end(`<!doctype html><meta charset="utf-8"><title>Syph · ${esc(title)}</title><style>body{font:16px system-ui,sans-serif;background:#0d0d0c;color:#ecebe6;display:grid;place-items:center;height:100vh;margin:0}main{max-width:420px;padding:24px;text-align:center}h1{font-weight:500;font-size:22px}p{color:#98978f;line-height:1.5}</style><main><h1>${esc(title)}</h1><p>${esc(text)}</p></main>`);
   }
 
-  return server as typeof server & { phone: PhoneAccess };
+  return server as typeof server & { phone: PhoneAccess; shell: ShellChannel };
+}
+
+/** Ask the app window for the system folder picker. Resolves { path: null } when cancelled. */
+async function pickFolder(shell: ShellChannel): Promise<{ supported: boolean; path: string | null }> {
+  if (!shell.connected) return { supported: false, path: null };
+  const reqId = Math.random().toString(36).slice(2);
+  const m = await shell.request<{ type: string; reqId: string; path?: unknown }>({ type: "syph:pickFolder", reqId }, "syph:picked", 10 * 60_000);
+  return { supported: true, path: m && typeof m.path === "string" && m.path ? m.path : null };
 }
 
 /**
- * Open a file in its app, or show it in its folder. Inside Syph.exe the desktop shell does it
+ * Open a file in its app, or show it in its folder. Inside Syph's app window the window does it
  * (it uses the system's own calls); from `npm start` the server asks the OS directly.
  */
-/** Ask the desktop shell for the system folder picker. Resolves { path: null } when cancelled. */
-function pickFolder(): Promise<{ supported: boolean; path: string | null }> {
-  if (typeof process.send !== "function") return Promise.resolve({ supported: false, path: null });
-  const reqId = Math.random().toString(36).slice(2);
-  return new Promise((res) => {
-    const on = (m: any) => {
-      if (!m || m.type !== "syph:picked" || m.reqId !== reqId) return;
-      process.off("message", on);
-      clearTimeout(timer);
-      res({ supported: true, path: typeof m.path === "string" && m.path ? m.path : null });
-    };
-    const timer = setTimeout(() => (process.off("message", on), res({ supported: true, path: null })), 10 * 60_000);
-    process.on("message", on);
-    process.send!({ type: "syph:pickFolder", reqId });
-  });
-}
-
-function desktop(action: "open" | "reveal", abs: string) {
-  if (typeof process.send === "function") {
-    process.send({ type: "syph:" + action, path: abs });
-    return;
-  }
+function desktop(shell: ShellChannel, action: "open" | "reveal", abs: string) {
+  if (shell.send({ type: "syph:" + action, path: abs })) return;
   const quiet = { detached: true, stdio: "ignore" as const, windowsHide: false };
   let child;
   if (process.platform === "win32") {

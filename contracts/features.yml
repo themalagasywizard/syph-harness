@@ -1,0 +1,112 @@
+# Every user-facing feature and where it works. done · partial · planned · n/a
+# A PR that adds or finishes a feature updates its row (AGENTS.md). CI prints this table on every run.
+- id: chat-stream
+  name: Chat with live answers, plans and tool calls
+  windows: done
+  mac: done
+  ios: done
+- id: chat-approvals
+  name: Approvals, Always allow and questions
+  windows: done
+  mac: done
+  ios: done
+- id: chat-steer
+  name: Steering a run while it works
+  windows: done
+  mac: done
+  ios: done
+- id: composer
+  name: Attachments, skills (/), model and effort picker, YOLO switch
+  windows: done
+  mac: done
+  ios: done
+- id: sidebar
+  name: Sidebar with Pinned, Recent, Tasks and running dots
+  windows: done
+  mac: done
+  ios: done
+- id: search
+  name: Search chats
+  windows: done
+  mac: done
+  ios: done
+- id: projects
+  name: Projects with a coordinator and threads
+  windows: done
+  mac: done
+  ios: done
+- id: tasks
+  name: Scheduled tasks
+  windows: done
+  mac: done
+  ios: done
+- id: evolve
+  name: Evolve proposals and evals
+  windows: done
+  mac: done
+  ios: done
+- id: skills
+  name: Skills
+  windows: done
+  mac: done
+  ios: done
+- id: connectors
+  name: Connectors (Google, GitHub, custom)
+  windows: done
+  mac: done
+  ios: done
+- id: settings
+  name: Settings and provider keys
+  windows: done
+  mac: done
+  ios: done
+- id: folders
+  name: Linked folders on the computer
+  windows: done
+  mac: done
+  ios: done
+- id: terminal
+  name: Terminal and command log
+  windows: done
+  mac: done
+  ios: done
+- id: repos
+  name: GitHub repos (link, pull, push)
+  windows: done
+  mac: done
+  ios: done
+- id: files
+  name: Files Syph made, with previews
+  windows: done
+  mac: done
+  ios: done
+- id: browser
+  name: In-app browser the agent can drive
+  windows: done
+  mac: done
+  ios: n/a
+- id: interface
+  name: Interface changes Syph made, safe mode
+  windows: done
+  mac: done
+  ios: partial
+- id: phone-pairing
+  name: Pair a phone
+  windows: done
+  mac: done
+  ios: done
+- id: session-links
+  name: Move a chat between computers through the phone
+  windows: done
+  mac: done
+  ios: done
+- id: background
+  name: Keeps running Tasks with the window closed
+  windows: done
+  mac: done
+  ios: n/a
+- id: mac-extras
+  name: Menu bar, Quick Ask (⌥Space), Spotlight, Shortcuts, Handoff, Services, Touch ID, Quick Look
+  windows: n/a
+  mac: done
+  ios: n/a

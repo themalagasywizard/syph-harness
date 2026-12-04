@@ -153,7 +153,7 @@ export interface TerminalEntry {
   chatId?: string;
   command: string;
   cwd: string;
-  shell: "powershell" | "cmd" | "sh";
+  shell: "powershell" | "cmd" | "sh" | "zsh";
   background?: boolean;
   status: "running" | "done" | "failed" | "stopped" | "timeout";
   exitCode?: number | string;
@@ -203,9 +203,20 @@ export interface GithubRepo {
   archived: boolean;
 }
 
+/** A chat linked with its copy on another computer (core/src/types.ts). Only the active copy takes new messages. */
+export interface ChatLink {
+  linkId: string;
+  revision: number;
+  state: "active" | "handed_off";
+  handedOffTo?: string;
+  handedOffAt?: string;
+  origin?: string;
+}
+
 export interface ChatSummary {
   id: string;
   title: string;
+  link?: ChatLink;
   projectId?: string;
   model?: string;
   updatedAt: string;

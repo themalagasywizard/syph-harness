@@ -1,0 +1,34 @@
+{
+  "coordinatorId": "c_demo_coord",
+  "threads": [
+    {
+      "createdAt": "2026-11-30T12:22:00.000Z",
+      "updatedAt": "2026-11-30T13:19:00.000Z",
+      "model": "openrouter:deepseek/deepseek-chat-v3.1",
+      "id": "c_demo_thread_page",
+      "title": "Build the pricing page",
+      "projectId": "p_demo_site",
+      "role": "thread",
+      "parentId": "c_demo_coord",
+      "origin": "coordinator",
+      "threadState": "review_ready",
+      "summary": "Wrote pricing.html with three plans.",
+      "costUsd": 0,
+      "lastAnswer": "Done. **pricing.html** has the three plans."
+    },
+    {
+      "createdAt": "2026-11-30T12:23:00.000Z",
+      "updatedAt": "2026-11-30T12:23:00.000Z",
+      "model": "openrouter:deepseek/deepseek-chat-v3.1",
+      "id": "c_demo_thread_copy",
+      "title": "Review the copy",
+      "projectId": "p_demo_site",
+      "role": "thread",
+      "parentId": "c_demo_coord",
+      "origin": "coordinator",
+      "threadState": "blocked",
+      "summary": "Needs the brand tone guide.",
+      "costUsd": 0
+    }
+  ]
+}

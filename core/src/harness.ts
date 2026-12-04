@@ -44,7 +44,7 @@ import { attachmentsForModel, saveAttachment } from "./attachments.ts";
 import { Threads } from "./threads.ts";
 import { COORDINATOR_PROMPT, COORDINATOR_TOOLS, threadTools } from "./tools/threads.ts";
 import { folderFor, folderPrompt, linkedFolders, linkFolder, setFolderAccess, unlinkFolder, within, type LinkedFolder } from "./folders.ts";
-import { Terminal, WIN } from "./terminal.ts";
+import { MAC, shellLabel, Terminal, WIN } from "./terminal.ts";
 import { commandCwd } from "./tools/builtin.ts";
 import { statSync, existsSync as fileExists } from "node:fs";
 import { basename, dirname } from "node:path";
@@ -385,7 +385,7 @@ export class Harness {
   /** The chat's command log and how its commands are allowed, for the UI. */
   terminalState(chatId: string) {
     const mode = this.home.config().approval?.terminal ?? "ask";
-    return { entries: this.terminal.log(chatId), session: this.sessionAllowed.has(chatId), mode, yolo: !!this.home.config().approval?.yolo, shell: WIN ? "PowerShell" : "sh" };
+    return { entries: this.terminal.log(chatId), session: this.sessionAllowed.has(chatId), mode, yolo: !!this.home.config().approval?.yolo, shell: WIN ? "PowerShell" : MAC ? "zsh" : "sh" };
   }
 
   stopCommand(entryId: string) {
@@ -450,14 +450,14 @@ export class Harness {
         connectorPrompt(this.connectors),
         `# Workspace\nThis project's workspace folder is ${ws}. Pass relevant folder or file paths in your start_thread prompts so worker threads save deliverables there.`,
         await repoPrompt(this.home, chat, projectId),
-        folderPrompt(linkedFolders(this.home, chat, projectId), WIN ? "PowerShell (or cmd)" : "sh"),
+        folderPrompt(linkedFolders(this.home, chat, projectId), shellLabel()),
       ];
       return parts.filter(Boolean).join("\n\n");
     }
     const parts = [connectorPrompt(this.connectors), this.lazyToolsPrompt(), uiPrompt, planPrompt, longTaskPrompt, `# Web research vs in-app browser\nAlways prioritize fast headless tools for research, lead lookup, API calls, and checking websites: use web_search, web_fetch, or batch curl/python scripts via shell. Only open the visible in-app browser (browser_open) when previewing a localhost app/site, inspecting visual UI/screenshots, showing a page to the user, or when a single JS-rendered page strictly requires it.`, `# Files you make\nYour workspace folder is ${ws}. Save documents, decks, sheets and other deliverables inside it (for example in reports/): every file you create or change there appears in the chat with a preview, its full path and Open / Show in folder buttons. When you finish, name the file and its full path.`];
     const gh = this.githubState();
     parts.push(await repoPrompt(this.home, chat ?? null, projectId));
-    parts.push(folderPrompt(linkedFolders(this.home, chat ?? null, projectId), WIN ? "PowerShell (or cmd)" : "sh"));
+    parts.push(folderPrompt(linkedFolders(this.home, chat ?? null, projectId), shellLabel()));
     parts.push(gh.connected ? `GitHub is connected${gh.account ? ` as ${gh.account}` : ""}: handle it yourself with github_repos, github_clone, git, github_pr_create and github_api.` : "GitHub isn't connected, so only public repos can be cloned. If the user wants their own repos, ask them to open Connectors → GitHub and paste a token.");
     return parts.join("\n\n");
   }
