@@ -78,6 +78,17 @@ export function SkillsView({ name }: { name?: string }) {
     reload();
   };
 
+  const removeSkill = async (s: SkillInfo) => {
+    setSkills((all) => all.filter((x) => x.dir !== s.dir));
+    try {
+      const p = await api.del<Proposal>(`/skills/${encodeURIComponent(s.dir)}`);
+      show(`Removed ${s.name}.`, p);
+    } catch (e) {
+      alert((e as Error).message);
+    }
+    reload();
+  };
+
   const counts = { all: skills.length, on: skills.filter((s) => s.active).length, off: skills.filter((s) => !s.active).length };
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -163,7 +174,12 @@ export function SkillsView({ name }: { name?: string }) {
                     {s.createdBy && <span>Made by {BY[s.createdBy]}</span>}
                   </div>
                 </div>
-                <span onClick={(e) => e.stopPropagation()}><Toggle on={s.active} onChange={(v) => setActive(s, v)} label={`${s.active ? "Turn off" : "Turn on"} ${s.name}`} /></span>
+                <div className="skill-actions" onClick={(e) => e.stopPropagation()}>
+                  <Toggle on={s.active} onChange={(v) => setActive(s, v)} label={`${s.active ? "Turn off" : "Turn on"} ${s.name}`} />
+                  <button className="icon-btn sm skill-del" title={`Remove ${s.name}`} aria-label={`Remove ${s.name}`} onClick={() => removeSkill(s)}>
+                    <Trash2 size={15} />
+                  </button>
+                </div>
               </div>
             ))}
           </div>

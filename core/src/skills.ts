@@ -209,6 +209,26 @@ export interface SkillAudit {
 }
 
 export const DUPLICATE_AT = 0.45;
+/** Shipped general-purpose foundation skills: never silently hijacked by narrow domain proposals. */
+export const CORE_SKILLS = new Set([
+  "plan-and-verify",
+  "summarise",
+  "write-skill",
+  "frontend-design",
+  "pptx-studio",
+  "research-report-pdf",
+  "research-report-kit",
+  "xlsx-studio",
+  "docx-studio",
+  "pdf-toolkit",
+  "interactive-canvas",
+  "webapp-qa",
+  "code-review",
+  "ship-pr",
+  "security-audit",
+  "morning-briefing",
+  "import-harness",
+]);
 
 /** A first pass for the agent or the user: likely duplicates, skills never used, skills that say nothing. */
 export function auditSkills(home: Home, infos: SkillInfo[], opts: { unusedAfterDays?: number } = {}): SkillAudit {
@@ -237,7 +257,8 @@ export function auditSkills(home: Home, infos: SkillInfo[], opts: { unusedAfterD
 /**
  * When the reflector writes a brand-new skill that covers the same job as an existing one, it should
  * have rewritten that one. Redirect the file onto the existing skill so rewrites replace instead of
- * stacking up. Returns the files to use and a note for each redirect.
+ * stacking up — except general shipped skills (plan-and-verify, frontend-design, ...), which must
+ * not absorb unrelated domain workflows just because both mention "verify" or "research".
  */
 export function redirectDuplicateSkills(home: Home, files: { path: string; content: string | null }[]): { files: typeof files; notes: string[] } {
   const notes: string[] = [];
@@ -251,7 +272,8 @@ export function redirectDuplicateSkills(home: Home, files: { path: string; conte
     for (const s of listAllSkills(home)) {
       if (touched.has(s.dir) && s.dir !== m[1]) continue; // the proposal already deals with that one
       const sim = skillSimilarity(cand, { name: s.name, description: s.description, body: parseSkill(home.read(s.path) ?? "").body });
-      if (sim >= DUPLICATE_AT && (!best || sim > best.sim)) best = { s, sim };
+      const threshold = CORE_SKILLS.has(s.name) ? 0.72 : DUPLICATE_AT;
+      if (sim >= threshold && (!best || sim > best.sim)) best = { s, sim };
     }
     if (!best) return f;
     doc.meta.name = best.s.name;
